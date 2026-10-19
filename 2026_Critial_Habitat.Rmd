@@ -98,7 +98,8 @@ ch_fws = drop_units(ch_fws)
 
 ch_fws$SPEC_ID = seq(1:nrow(ch_fws)) 
 
-ch_df = st_drop_geometry(ch_fws[,c("sciname",'comname','area_acres',"SPEC_ID")])
+#ch_df = st_drop_geometry(ch_fws[,c("sciname",'comname','area_acres',"SPEC_ID")])
+ch_df = st_drop_geometry(ch_fws[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
 
 write.csv(ch_df,paste0(CH_dir,'FWS_crithab_all_layers/dataframe_FWS_CH_2026.csv'),row.names=F)
 
@@ -166,6 +167,11 @@ ch_test = st_drop_geometry(ch_fws)
 
 length(unique(ch_test$sciname))
 length(unique(ch_test$entity_id))
+
+ch_test = st_drop_geometry(ch_fws[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
+
+length(unique(ch_test$entity_id))
+
 
 ```
 
@@ -6659,6 +6665,8 @@ end_time <- Sys.time(); end_time - start_time
 * 86650812 acres of available land (Corn Biorefineries) total/ 3 acre pixels = 28883604 pixels
 ```{r}
 
+library(matrixStats)
+
 library(parallel)
 library(doParallel)
 library(foreach)
@@ -6669,7 +6677,7 @@ library(foreach)
 # 3. Species land overlapping with available land
 
 sampsize = 333333 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
-iterations = 5
+iterations = 500
 AL_pixels = 28883604 # total available land as 3 acre pixels (see notes above)
 
 
@@ -6678,22 +6686,553 @@ num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
 num_files
 
 # 
-# wrapped_list = readRDS(paste0(CH_dir2,'Overlays/SoyFacil/Overlay_FWS_CH_3acre_AL_Fractional_SoyFacil_part',19,'.rds'))
+# wrapped_list = readRDS(paste0(CH_dir2,'Overlays/SoyFacil/Overlay_FWS_CH_3acre_AL_Fractional_SoyFacil_part',56,'.rds'))
 # overlay_part = lapply(wrapped_list, unwrap)
 # 
 # temp1 = values(overlay_part[[1]])
 # temp1 = na.omit(temp1) # remove NAs
-# temp1 = temp1[temp1 !=0] 
+# temp1 = temp1[temp1 !=0]
 # temp2 = values(overlay_part[[2]])
 # temp2 = na.omit(temp2) # remove NAs
-# temp2 = temp2[temp2 !=0] 
-# temp3 = values(overlay_part[[4]])
+# temp2 = temp2[temp2 !=0]
+# temp3 = values(overlay_part[[3]])
 # temp3 = na.omit(temp3) # remove NAs
-# temp3 = temp3[temp3 !=0] 
+# temp3 = temp3[temp3 !=0]
+# head(temp1)
+# head(temp2)
+# head(temp3)
 # 
 # length(temp1)
 # length(temp2)
 # length(temp3)
+
+
+#-------------------------------------------------------------------------------
+# Create list of raster values (stored as vector) for AL & CH overlays
+start_time <- Sys.time()
+values_list_all_ = list()
+#for (z in 1:round(num_files/2,0)){
+for (z in 1:num_files){
+
+  #print(paste0('part ',z,' of ',round(num_files/2,0)))
+  print(paste0('part ',z,' of ',num_files))
+
+  wrapped_list =
+    readRDS(paste0(CH_dir2,'Overlays/SoyFacil/Overlay_FWS_CH_3acre_AL_Fractional_SoyFacil_part',z,'.rds'))
+  overlay_part = lapply(wrapped_list, unwrap)
+
+# Create list of raster value dataframes 
+values_list = list()
+for(i in 1:length(overlay_part)){
+  print(paste0('species ',i,' of ',length(overlay_part)))
+  
+  temp <- tryCatch({ # ERROR HANDLING (in case all same value)
+    values(overlay_part[[i]]) # values(r_class, dataframe = TRUE)
+    }, error = function(e) {
+      NA })
+  #names(temp)[1] = "value"
+  temp = na.omit(temp) # remove NAs
+  temp = temp[temp !=0] # remove zeros
+
+  values_list[[i]] = temp
+
+}
+values_list_all_[[z]] = values_list
+#values_list_all_[[z]] = unlist(values_list, recursive = FALSE)
+
+#rm(values_list)
+rm(wrapped_list)
+rm(overlay_part)
+gc()
+
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 11.89622 mins
+
+gc()
+
+# Extract list of lists into single list
+values_list_all1 <- unlist(values_list_all_, recursive = FALSE)
+#rm(values_list_all_)
+
+# Remove species with no values
+values_list_all <- values_list_all1[lengths(values_list_all1) > 0]
+
+#-------------------------------------------------------------------------------
+
+# Extract the SPEC_ID from from the most common value within first 30 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+#ID_LIST2$mean = rowMeans(ID_LIST2,na.rm=T)
+#ID_LIST2$median = apply(ID_LIST2, 1, median, na.rm = TRUE)
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+
+# ID_LIST3 = trunc(ID_LIST2)
+# ID_LIST3$SPEC_ID <- apply(ID_LIST3, 1, function(x) {
+#   tbl <- table(x)
+#   names(tbl)[which.max(tbl)]
+# })
+# ID_LIST3$SPEC_ID = as.numeric(ID_LIST3$SPEC_ID)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
+
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+overlaypixels = ID_LIST
+overlaypixels$n_SPEC_yes_AL = NA
+for(i in 1: length(values_list_all)){
+  temp = values_list_all[[i]]
+  n_SPEC = sum(temp >0)
+  overlaypixels[i,'n_SPEC_yes_AL'] = n_SPEC
+}
+overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3 # * 3 acres per pixel
+
+#-------------------------------------------------------------------------------
+# Create DF with empty columns using a loop for each ID
+tableoverlay_num = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_num[[new_col_name]] <- NA 
+}
+
+tableoverlay_area = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_area[[new_col_name]] <- NA 
+}
+
+# The simulation loop ----------------------------------------------------------
+start_time <- Sys.time()
+for(i in 1:length(values_list_all)){
+  print(paste0('SPEC ',i,' of ',length(values_list_all)))
+
+  samp = values_list_all[[i]]
+  
+  # remove the species ID number
+  samp2 = samp %% 1
+  
+  # Add rows for available land pixels
+  temp_pix = AL_pixels - length(samp2)
+  al_vec <- rep(0, temp_pix)
+  samp3 = c(samp2,al_vec)
+  
+  
+  DF_num = tableoverlay_num[i,]
+  DF_area = tableoverlay_area[i,]
+
+  for(j in 1:iterations){
+    #print(paste0('SPEC ',i,' iteration ',j))
+  
+    # Random Sampling
+    random_sample <- sample(samp3, size = sampsize,replace=F)
+       
+    # Counts number of 30 acre pixel cells randomly sampled 
+    n_SPEC_yes_AL = sum(random_sample >0)
+    area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
+    DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
+    DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
+  }
+  tableoverlay_num[i,] = DF_num
+  tableoverlay_area[i,] = DF_area
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 25.1884 mins
+
+# Compare results
+rowMeans(tableoverlay_num[11, -1], na.rm = TRUE) *3
+rowMeans(tableoverlay_area[11, -1], na.rm = TRUE)
+
+
+#-------------------------------------------------------------------------------
+
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_1mill_chg_SoyFacil.csv'),row.names=F)
+
+write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_SoyFacil_num.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_SoyFacil_area.csv'),row.names=F)
+
+
+```
+
+# Sim Fract - Soy - 2 million
+* if Sample 1000000 acres with 3 acre grid size, 1254667 3 acre pixel
+* 86650812 acres of available land (Corn Biorefineries) total/ 3 acre pixels = 28883604 pixels
+```{r}
+
+library(parallel)
+library(doParallel)
+library(foreach)
+
+# Create Table representing number of pixels/ag plots in each of the 3 categories:
+# 1. Species land not overlapping with Available land
+# 2. Available land not overlapping with species land
+# 3. Species land overlapping with available land
+
+sampsize = 666667 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
+iterations = 500
+AL_pixels = 28883604 # total available land as 3 acre pixels (see notes above)
+
+
+
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files
+
+#-------------------------------------------------------------------------------
+# Create list of raster values (stored as vector) for AL & CH overlays
+start_time <- Sys.time()
+values_list_all_ = list()
+#for (z in 1:round(num_files/2,0)){
+for (z in 1:num_files){
+
+  #print(paste0('part ',z,' of ',round(num_files/2,0)))
+  print(paste0('part ',z,' of ',num_files))
+
+  wrapped_list =
+    readRDS(paste0(CH_dir2,'Overlays/SoyFacil/Overlay_FWS_CH_3acre_AL_Fractional_SoyFacil_part',z,'.rds'))
+  overlay_part = lapply(wrapped_list, unwrap)
+
+# Create list of raster value dataframes 
+values_list = list()
+for(i in 1:length(overlay_part)){
+  print(paste0('species ',i,' of ',length(overlay_part)))
+  
+  temp <- tryCatch({ # ERROR HANDLING (in case all same value)
+    values(overlay_part[[i]]) # values(r_class, dataframe = TRUE)
+    }, error = function(e) {
+      NA })
+  #names(temp)[1] = "value"
+  temp = na.omit(temp) # remove NAs
+  temp = temp[temp !=0] # remove zeros
+  #temp = data.frame(value = temp[temp$value !=0,])   # remove zeros
+
+  # remove the SPEC_ID value from the vector to get to the actuall fraction converted per pixel
+  #temp = temp - (i + z*5-5) # not doing this in order to retain species ID number for later
+  
+  # Add rows for available land pixels(going to do this in a later step)
+  # temp_pix = AL_pixels - length(temp)
+  # al_vec <- rep(0, temp_pix)
+  # temp2 = c(temp,al_vec)
+  #values_list[[i]] = temp2
+  values_list[[i]] = temp
+
+}
+values_list_all_[[z]] = values_list
+#values_list_all_[[z]] = unlist(values_list, recursive = FALSE)
+
+#rm(values_list)
+rm(wrapped_list)
+rm(overlay_part)
+gc()
+
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 11.89622 mins
+
+gc()
+
+# Extract list of lists into single list
+values_list_all1 <- unlist(values_list_all_, recursive = FALSE)
+#rm(values_list_all_)
+
+# Remove species with no values
+values_list_all <- values_list_all1[lengths(values_list_all1) > 0]
+
+#-------------------------------------------------------------------------------
+
+# Extract the SPEC_ID from from the most common value within first 300 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
+
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+overlaypixels = ID_LIST
+overlaypixels$n_SPEC_yes_AL = NA
+for(i in 1: length(values_list_all)){
+  temp = values_list_all[[i]]
+  n_SPEC = sum(temp >0)
+  overlaypixels[i,'n_SPEC_yes_AL'] = n_SPEC
+}
+overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3 # * 3 acres per pixel
+
+#-------------------------------------------------------------------------------
+# Create DF with empty columns using a loop for each ID
+tableoverlay_num = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_num[[new_col_name]] <- NA 
+}
+
+tableoverlay_area = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_area[[new_col_name]] <- NA 
+}
+
+# The simulation loop ----------------------------------------------------------
+start_time <- Sys.time()
+for(i in 1:length(values_list_all)){
+  print(paste0('SPEC ',i,' of ',length(values_list_all)))
+
+  samp = values_list_all[[i]]
+  
+  # remove the species ID number
+  samp2 = samp %% 1
+  
+  # Add rows for available land pixels
+  temp_pix = AL_pixels - length(samp2)
+  al_vec <- rep(0, temp_pix)
+  samp3 = c(samp2,al_vec)
+  
+  
+  DF_num = tableoverlay_num[i,]
+  DF_area = tableoverlay_area[i,]
+
+  for(j in 1:iterations){
+    #print(paste0('SPEC ',i,' iteration ',j))
+  
+    # Random Sampling
+    random_sample <- sample(samp3, size = sampsize,replace=F)
+       
+    # Counts number of 30 acre pixel cells randomly sampled 
+    n_SPEC_yes_AL = sum(random_sample >0)
+    area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
+    DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
+    DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
+  }
+  tableoverlay_num[i,] = DF_num
+  tableoverlay_area[i,] = DF_area
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 25.1884 mins
+
+# Compare results
+#rowMeans(tableoverlay_num[11, -1], na.rm = TRUE) *3
+#rowMeans(tableoverlay_area[11, -1], na.rm = TRUE)
+
+gc()
+#-------------------------------------------------------------------------------
+
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_2mill_chg_SoyFacil.csv'),row.names=F)
+
+write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_2mill_chg_SoyFacil_num.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_2mill_chg_SoyFacil_area.csv'),row.names=F)
+
+
+```
+
+# Sim Fract - Soy - 3.764 million
+* if Sample 1000000 acres with 3 acre grid size, 1254667 3 acre pixel
+* 86650812 acres of available land (Corn Biorefineries) total/ 3 acre pixels = 28883604 pixels
+```{r}
+
+library(parallel)
+library(doParallel)
+library(foreach)
+
+# Create Table representing number of pixels/ag plots in each of the 3 categories:
+# 1. Species land not overlapping with Available land
+# 2. Available land not overlapping with species land
+# 3. Species land overlapping with available land
+
+sampsize = 1254667 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
+iterations = 500
+AL_pixels = 28883604 # total available land as 3 acre pixels (see notes above)
+
+
+
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files
+
+#-------------------------------------------------------------------------------
+# Create list of raster values (stored as vector) for AL & CH overlays
+start_time <- Sys.time()
+values_list_all_ = list()
+#for (z in 1:round(num_files/2,0)){
+for (z in 1:num_files){
+
+  #print(paste0('part ',z,' of ',round(num_files/2,0)))
+  print(paste0('part ',z,' of ',num_files))
+
+  wrapped_list =
+    readRDS(paste0(CH_dir2,'Overlays/SoyFacil/Overlay_FWS_CH_3acre_AL_Fractional_SoyFacil_part',z,'.rds'))
+  overlay_part = lapply(wrapped_list, unwrap)
+
+# Create list of raster value dataframes 
+values_list = list()
+for(i in 1:length(overlay_part)){
+  print(paste0('species ',i,' of ',length(overlay_part)))
+  
+  temp <- tryCatch({ # ERROR HANDLING (in case all same value)
+    values(overlay_part[[i]]) # values(r_class, dataframe = TRUE)
+    }, error = function(e) {
+      NA })
+  #names(temp)[1] = "value"
+  temp = na.omit(temp) # remove NAs
+  temp = temp[temp !=0] # remove zeros
+  #temp = data.frame(value = temp[temp$value !=0,])   # remove zeros
+
+  # remove the SPEC_ID value from the vector to get to the actuall fraction converted per pixel
+  #temp = temp - (i + z*5-5) # not doing this in order to retain species ID number for later
+  
+  # Add rows for available land pixels(going to do this in a later step)
+  # temp_pix = AL_pixels - length(temp)
+  # al_vec <- rep(0, temp_pix)
+  # temp2 = c(temp,al_vec)
+  #values_list[[i]] = temp2
+  values_list[[i]] = temp
+
+}
+values_list_all_[[z]] = values_list
+#values_list_all_[[z]] = unlist(values_list, recursive = FALSE)
+
+#rm(values_list)
+rm(wrapped_list)
+rm(overlay_part)
+gc()
+
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 11.89622 mins
+
+gc()
+
+# Extract list of lists into single list
+values_list_all1 <- unlist(values_list_all_, recursive = FALSE)
+#rm(values_list_all_)
+
+# Remove species with no values
+values_list_all <- values_list_all1[lengths(values_list_all1) > 0]
+
+#-------------------------------------------------------------------------------
+
+# Extract the SPEC_ID from from the most common value within first 300 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
+
+
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+overlaypixels = ID_LIST
+overlaypixels$n_SPEC_yes_AL = NA
+for(i in 1: length(values_list_all)){
+  temp = values_list_all[[i]]
+  n_SPEC = sum(temp >0)
+  overlaypixels[i,'n_SPEC_yes_AL'] = n_SPEC
+}
+overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3 # * 3 acres per pixel
+
+#-------------------------------------------------------------------------------
+# Create DF with empty columns using a loop for each ID
+tableoverlay_num = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_num[[new_col_name]] <- NA 
+}
+
+tableoverlay_area = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_area[[new_col_name]] <- NA 
+}
+
+# The simulation loop ----------------------------------------------------------
+start_time <- Sys.time()
+for(i in 1:length(values_list_all)){
+  print(paste0('SPEC ',i,' of ',length(values_list_all)))
+
+  samp = values_list_all[[i]]
+  
+  # remove the species ID number
+  samp2 = samp %% 1
+  
+  # Add rows for available land pixels
+  temp_pix = AL_pixels - length(samp2)
+  al_vec <- rep(0, temp_pix)
+  samp3 = c(samp2,al_vec)
+  
+  
+  DF_num = tableoverlay_num[i,]
+  DF_area = tableoverlay_area[i,]
+
+  for(j in 1:iterations){
+    #print(paste0('SPEC ',i,' iteration ',j))
+  
+    # Random Sampling
+    random_sample <- sample(samp3, size = sampsize,replace=F)
+       
+    # Counts number of 30 acre pixel cells randomly sampled 
+    n_SPEC_yes_AL = sum(random_sample >0)
+    area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
+    DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
+    DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
+  }
+  tableoverlay_num[i,] = DF_num
+  tableoverlay_area[i,] = DF_area
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 1.615723 hours
+
+# Compare results
+#rowMeans(tableoverlay_num[11, -1], na.rm = TRUE) *3
+#rowMeans(tableoverlay_area[11, -1], na.rm = TRUE)
+
+gc()
+#-------------------------------------------------------------------------------
+
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_3.764mill_chg_SoyFacil.csv'),row.names=F)
+
+write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_SoyFacil_num.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_SoyFacil_area.csv'),row.names=F)
+
+
+```
+
+# Sim Fract - Soy - 10 million
+* if Sample 1000000 acres with 3 acre grid size, 1254667 3 acre pixel
+* 86650812 acres of available land (Corn Biorefineries) total/ 3 acre pixels = 28883604 pixels
+```{r}
+
+library(parallel)
+library(doParallel)
+library(foreach)
+
+# Create Table representing number of pixels/ag plots in each of the 3 categories:
+# 1. Species land not overlapping with Available land
+# 2. Available land not overlapping with species land
+# 3. Species land overlapping with available land
+
+sampsize = 3333333 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
+iterations = 500
+AL_pixels = 28883604 # total available land as 3 acre pixels (see notes above)
+
+
+
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files
+
 
 
 #-------------------------------------------------------------------------------
@@ -6758,12 +7297,32 @@ values_list_all <- values_list_all1[lengths(values_list_all1) > 0]
 
 #-------------------------------------------------------------------------------
 
-# Extract the SPEC_ID from the first value
-ID_LIST <- data.frame(value = sapply(values_list_all, `[`, 1))
-ID_LIST$SPEC_ID = trunc(ID_LIST$value)
-ID_LIST = subset(ID_LIST,select=c(SPEC_ID))
+# Extract the SPEC_ID from from the most common value within first 300 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
 
 
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+overlaypixels = ID_LIST
+overlaypixels$n_SPEC_yes_AL = NA
+for(i in 1: length(values_list_all)){
+  temp = values_list_all[[i]]
+  n_SPEC = sum(temp >0)
+  overlaypixels[i,'n_SPEC_yes_AL'] = n_SPEC
+}
+overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3 # * 3 acres per pixel
+
+#-------------------------------------------------------------------------------
 # Create DF with empty columns using a loop for each ID
 tableoverlay_num = ID_LIST
 for (i in 1:iterations) {
@@ -6778,6 +7337,7 @@ for (i in 1:iterations) {
 }
 
 
+# The simulation loop ----------------------------------------------------------
 start_time <- Sys.time()
 for(i in 1:length(values_list_all)){
   print(paste0('SPEC ',i,' of ',length(values_list_all)))
@@ -6797,7 +7357,7 @@ for(i in 1:length(values_list_all)){
   DF_area = tableoverlay_area[i,]
 
   for(j in 1:iterations){
-    print(paste0('SPEC ',i,' iteration ',j))
+    #print(paste0('SPEC ',i,' iteration ',j))
   
     # Random Sampling
     random_sample <- sample(samp3, size = sampsize,replace=F)
@@ -6812,7 +7372,7 @@ for(i in 1:length(values_list_all)){
   tableoverlay_area[i,] = DF_area
 }
 end_time <- Sys.time(); end_time - start_time
-# Time difference of 1.04809 mins, 30 spec, 50 iterations (so 10 minutes for 500 iterations)
+# Time difference of 5.009232 hours
 
 # Compare results
 rowMeans(tableoverlay_num[11, -1], na.rm = TRUE) *3
@@ -6821,51 +7381,228 @@ rowMeans(tableoverlay_area[11, -1], na.rm = TRUE)
 
 #-------------------------------------------------------------------------------
 
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_10mill_chg_SoyFacil.csv'),row.names=F)
 
-# numCores <- detectCores()
-# registerDoParallel(numCores-24) #
-# 
-# start_time <- Sys.time()
-# tableoverlay3 = foreach(i=1:nrow(tableoverlay_num)) %dopar% {
-#   
-#   samp = values_list[[i]]
-#   
-#   DF_num = tableoverlay_num[i,]
-#   DF_area = tableoverlay_area[i,]
-# 
-#   for(j in 1:iterations){
-# 
-#   # Random Sampling
-#   random_sample <- sample(samp, size = sampsize,replace=F)
-#      
-#   # Counts number of 30 acre pixel cells randomly sampled 
-#   n_SPEC_yes_AL = sum(random_sample >0)
-#   area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
-#   DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
-#   DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
-#   }
-#   tableoverlay_num[i,] = DF_num
-#   tableoverlay_area[i,] = DF_area
-#   
-#   tableoverlay3 = list(tableoverlay_num,tableoverlay_area)
-# }
-# end_time <- Sys.time(); end_time - start_time
-# #Time difference of 2.341632 mins (30 species, 50 iterations - !! longer than without parallel)
-# 
-# # When you're done, clean up the cluster
-# stopImplicitCluster()
-# gc()
-# CH_SPEC <- do.call(rbind, tableoverlay3)
-#---------------------------------------------------------------------------------------
-# Get are of intersection/overlay for each species
-overlayarea = tableoverlay
-overlayarea$overlay_area_acres = overlayarea$SPEC_yes_AL*3 # * 3 acres per pixel
+write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_10mill_chg_SoyFacil_num.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_10mill_chg_SoyFacil_area.csv'),row.names=F)
 
-#---------------------------------------------------------------------------------------
 
-saveRDS(tableoverlay3, file=paste0(CH_dir,'Simulations/Biorefineries/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_cornBiorefine_v2.rds'))
-write.csv(CH_SPEC,paste0(CH_dir,'Simulations/Biorefineries/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_cornBiorefine_v2.csv'),row.names=F)
-write.csv(overlayarea,paste0(CH_dir,'Simulations/Biorefineries/Overlay_Area_FWS_CH_3acre_1mill_chg_cornBiorefine_v2.csv'),row.names=F)
+```
+
+# **Results-Facilities-FWS CH (no buff) 1, 2, 3.7, 10 million acre change
+* 31978761 acres of available land (Within Crushing Facilities) total/ 3 acre pixels = 10659587 pixels
+* What percent of available land is 1 million acres
+```{r}
+
+pixelareas1 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_full.csv'))
+pixelareas2 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_OutsideCONUS.csv'))
+overlayarea = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_1mill_chg_SoyFacil.csv'))
+
+simResults1 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_SoyFacil_num.csv'))
+simResults2 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_SoyFacil_area.csv'))
+
+simResults1 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_2mill_chg_SoyFacil_num.csv'))
+simResults2 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_2mill_chg_SoyFacil_area.csv'))
+
+simResults1 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_SoyFacil_num.csv'))
+simResults2 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_SoyFacil_area.csv'))
+
+simResults1 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_10mill_chg_SoyFacil_num.csv'))
+simResults2 = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_10mill_chg_SoyFacil_area.csv'))
+
+
+# Fix issue with ID during simulation (wont need to do this in future - now that's been fixed in simulation step)
+
+# The original method of using the first pixel value was flawed
+simResults1[14, "SPEC_ID"] <- 101 # change the value in row 14
+simResults1[51, "SPEC_ID"] <- 344 # change the value in row 51
+simResults2[14, "SPEC_ID"] <- 101 # change the value in row 14
+simResults2[51, "SPEC_ID"] <- 344 # change the value in row 51
+
+overlayarea[14, "SPEC_ID"] <- 101 # change the value in row 14
+overlayarea[51, "SPEC_ID"] <- 344 # change the value in row 51
+
+#pixelareas1$DD = pixelareas1$area_pixel_acres - pixelareas1$area_acres
+#()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
+CHDF = ch_df # ch_df, ch_buff_df
+#()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
+
+names(pixelareas2)[which(colnames(pixelareas2)=="area_OutsidePixel_acres")] = "area_pixel_acres_full"
+
+
+# get the pixel areas for species within and extending beyond CONUS
+AREA = merge(subset(pixelareas1,select=-c(DIFF)),
+             pixelareas2[,c('sciname','area_pixel_acres_full')],
+             by='sciname',all.x=T)
+
+# Fill in NAs for the area_pixel_acres_full with the area for species within CONUS
+AREA$area_pixel_acres_full = 
+  ifelse(is.na(AREA$area_pixel_acres_full),
+         AREA$area_pixel_acres,AREA$area_pixel_acres_full)
+
+AREA$DIFF3= AREA$area_pixel_acres_full-AREA$area_pixel_acres
+
+#-------------------------------------------------------------------------------
+# Summarize duplicates (sum by each SCI ID to get total hits per species)
+
+temps_a = merge(CHDF,simResults1,by='SPEC_ID')
+temps_b = merge(CHDF,simResults2,by='SPEC_ID')
+
+#temps = subset(temps,select=-c(SPEC_ID,area_acres))
+simResults2a = subset(temps_a,select=-c(SPEC_ID,area_acres))
+simResults2b = subset(temps_b,select=-c(SPEC_ID,area_acres))
+
+nrow(simResults2a)
+length(unique(simResults2a$entity_id))
+#----------------------------------------------------------------------------------
+# Mean, Median, 90% Confidence Interval of Mean and percentiles
+simResults3a = data.frame(sciname = simResults2a$sciname,
+                         comname = simResults2a$comname,
+                         entity_id = simResults2a$entity_id,
+                         mean=NA, median=NA,
+                         CI_95_lower=NA, CI_95_upper=NA, 
+                         Percentile_5th=NA, 
+                         Percentile_95th = NA)
+simResults3b = data.frame(sciname = simResults2b$sciname,
+                         comname = simResults2b$comname,
+                         entity_id = simResults2b$entity_id,
+                         mean=NA, median=NA,
+                         CI_95_lower=NA, CI_95_upper=NA, 
+                         Percentile_5th=NA, 
+                         Percentile_95th = NA)
+
+
+for(i in 1:nrow(simResults3a)){
+  print(i)
+  temp = as.numeric(simResults2a[i,-c(1:3)]) # slice all but first 3 columns
+
+  simResults3a[i,'mean'] = round(mean(temp),1)
+  simResults3a[i,'median'] = round(median(temp),1)
+  simResults3a[i,'CI_95_lower'] = round(t.test(temp, conf.level = 0.90)$conf.int[1],1)
+  simResults3a[i,'CI_95_upper'] = round(t.test(temp, conf.level = 0.90)$conf.int[2],1)
+  simResults3a[i,'Percentile_5th'] =quantile(temp,0.05,na.rm=T)
+  simResults3a[i,'Percentile_95th'] =quantile(temp,0.95,na.rm=T)
+}
+
+for(i in 1:nrow(simResults3b)){
+  print(i)
+  temp = as.numeric(simResults2a[i,-c(1:3)]) # slice all but first 3 columns
+
+  simResults3b[i,'mean_acres_impac'] = round(mean(temp),1)
+  simResults3b[i,'median_acres_impac'] = round(median(temp),1)
+  simResults3b[i,'CI_95_lower_acres_impac'] = round(t.test(temp, conf.level = 0.90)$conf.int[1],1)
+  simResults3b[i,'CI_95_upper_acres_impac'] = round(t.test(temp, conf.level = 0.90)$conf.int[2],1)
+  simResults3b[i,'Percentile_5th_acres_impac'] =quantile(temp,0.05,na.rm=T)
+  simResults3b[i,'Percentile_95th_acres_impac'] =quantile(temp,0.95,na.rm=T)
+}
+
+# Convert freq of hits to acres (each pixel = 3 acres)
+#!! only needed for 3a (with num of pixels)
+simResults3a$mean_acres_impac = simResults3a$mean * 3
+simResults3a$median_acres_impac = simResults3a$median * 3
+simResults3a$CI_95_lower_acres_impac = simResults3a$CI_95_lower * 3
+simResults3a$CI_95_upper_acres_impac = simResults3a$CI_95_upper * 3
+simResults3a$Percentile_5th_acres_impac = simResults3a$Percentile_5th * 3
+simResults3a$Percentile_95th_acres_impac = simResults3a$Percentile_95th * 3
+
+length(unique(simResults3a$entity_id)) # 61
+length(unique(simResults3b$entity_id))
+
+
+# Add on Overlay Areas for each species
+overlayarea2 = merge(CHDF,overlayarea[,c('SPEC_ID','overlay_area_acres')],by='SPEC_ID')
+simResults3a = merge(simResults3a,overlayarea2[,c('entity_id','overlay_area_acres')],by='entity_id')
+simResults3b = merge(simResults3b,overlayarea2[,c('entity_id','overlay_area_acres')],by='entity_id')
+
+nrow(simResults3a) # 58
+length(unique(simResults3a$entity_id))
+length(unique(overlayarea2$entity_id))
+
+simResults4a = 
+  simResults3a[,c('sciname','comname','entity_id',
+                 'mean_acres_impac','median_acres_impac',
+                 'CI_95_lower_acres_impac','CI_95_upper_acres_impac',
+                 'Percentile_5th_acres_impac','Percentile_95th_acres_impac',
+                 'overlay_area_acres')]
+simResults4b = 
+  simResults3b[,c('sciname','comname','entity_id',
+                 'mean_acres_impac','median_acres_impac',
+                 'CI_95_lower_acres_impac','CI_95_upper_acres_impac',
+                 'Percentile_5th_acres_impac','Percentile_95th_acres_impac',
+                 'overlay_area_acres')]
+
+nrow(simResults4a) # 220
+length(unique(simResults4a$entity_id))
+
+# Add in Area and do calculations
+ch_area2 = AREA %>% group_by(sciname) %>% 
+  summarize(area_acres = sum(area_acres),
+            area_acres_full = sum(area_acres_full),
+            area_pixel_acres = sum(area_pixel_acres),
+            area_pixel_acres_full = sum(area_pixel_acres_full)) %>% unique()
+
+simResults5a = merge(simResults4a,ch_area2,by='sciname')
+simResults5b = merge(simResults4b,ch_area2,by='sciname')
+
+nrow(simResults5a) # 61
+
+# Original Method----------------------------------------------------------------
+simResults5a$prc_spec_PIXELAREA_intersected = 
+  100*simResults5a$overlay_area_acres / simResults5a$area_pixel_acres
+simResults5a$mean_prc_spec_PIXELAREA_convert = 
+  100*simResults5a$mean_acres_impac / simResults5a$area_pixel_acres
+simResults5a$mean_prc_spec_FULL_PIXELAREA_convert =
+  100*simResults5a$mean_acres_impac / simResults5a$area_pixel_acres_full # area_OutsidePixel_acres
+
+names(simResults5a)[which(colnames(simResults5a)=="area_acres")] = "total_spec_area_acres"
+names(simResults5a)[which(colnames(simResults5a)=="area_acres_full")] = "total_spec_area_acres_full"
+names(simResults5a)[which(colnames(simResults5a)=="area_pixel_acres")] = "total_spec_pixelarea_acres"
+names(simResults5a)[which(colnames(simResults5a)=="area_pixel_acres_full")] = "total_spec_pixelarea_acres_full"
+names(simResults5a)[which(colnames(simResults5a)=="overlay_area_acres")] = "Intersected_Pixels_area_acres"
+
+# Improved Method---------------------------------------------------------------
+simResults5b$mean_prc_spec_AREA_convert = 
+  100*simResults5b$mean_acres_impac / simResults5b$area_pixel_acres
+simResults5b$mean_prc_spec_FULL_AREA_convert =
+  100*simResults5b$mean_acres_impac / simResults5b$area_pixel_acres_full # area_OutsidePixel_acres
+
+names(simResults5b)[which(colnames(simResults5b)=="area_acres")] = "total_spec_area_acres"
+names(simResults5b)[which(colnames(simResults5b)=="area_acres_full")] = "total_spec_area_acres_full"
+names(simResults5b)[which(colnames(simResults5b)=="overlay_area_acres")] = "Intersected_Pixels_area_acres"
+
+nrow(simResults5a) # 220
+options(scipen = 999) 
+
+#--------------------------------------------------------------------------------
+# QA Checks:
+simResults5a$CheckDiffPixArea_ShapeArea =
+  simResults5a$total_spec_pixelarea_acres - simResults5a$total_spec_area_acres
+
+simResults5a$CheckDiffPixAreaFull_ShapeAreaFull =
+  simResults5a$total_spec_pixelarea_acres_full - simResults5a$total_spec_area_acres_full
+
+simResults5a$CheckDiff_AreaFull_Area =
+  simResults5a$total_spec_area_acres_full - simResults5a$total_spec_area_acres
+
+simResults5b$CheckDiff_AreaFull_Area =
+  simResults5b$total_spec_area_acres_full - simResults5b$total_spec_area_acres
+
+#--------------------------------------------------------------------------------
+# SAVE
+
+
+write.csv(simResults5,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_1Mchg_500it_SoyFacil_fractionalarea.csv'),row.names=F)
+#write.csv(simResults5,paste0(CH_dir,'Results/SoyFacil/Results_3acre_FWS_CH_2Mchg_500it_63CrushFacilities.csv'),row.names=F)
+#write.csv(simResults5,paste0(CH_dir,'Results/SoyFacil/Results_3acre_FWS_CH_3.764Mchg_500it_63CrushFacilities.csv'),row.names=F)
+#write.csv(simResults5,paste0(CH_dir,'Results/SoyFacil/Results_3acre_FWS_CH_10Mchg_500it_63CrushFacilities.csv'),row.names=F)
+
+
+```
+
+# Check Results
+```{r}
+
+result1 = read.csv(paste0(CH_dir,'Results/Facilities/Results_3acre_FWS_CH_1Mchg_500it_63CrushFacilities.csv'))
 
 
 ```
@@ -9641,11 +10378,221 @@ overlayarea$overlay_area_acres = overlayarea$SPEC_yes_AL*3 # * 3 acres per pixel
 #---------------------------------------------------------------------------------------
 
 
-saveRDS(tableoverlay3, file=paste0(CH_dir2,'Simulations/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_noPAD1to3.rds'))
-write.csv(CH_SPEC,paste0(CH_dir2,'Simulations/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_noPAD1to3.csv'),row.names=F)
-write.csv(overlayarea,paste0(CH_dir2,'Simulations/Overlay_Area_FWS_CH_3acre_3.764mill_chg_noPAD1to3.csv'),row.names=F)
+saveRDS(tableoverlay3, file=paste0(CH_dir2,'Simulations/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_fractional.rds'))
+write.csv(CH_SPEC,paste0(CH_dir2,'Simulations/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_fractional.csv'),row.names=F)
+write.csv(overlayarea,paste0(CH_dir2,'Simulations/Overlay_Area_FWS_CH_3acre_1mill_chg_fractional.csv'),row.names=F)
 
 ```
+
+
+# **Results-Facilities-FWS CH (no buff) 1, 2, 3.7, 10 million acre change
+* 31978761 acres of available land (Within Crushing Facilities) total/ 3 acre pixels = 10659587 pixels
+* What percent of available land is 1 million acres
+```{r}
+
+pixelareas1 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_full.csv'))
+pixelareas2 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_OutsideCONUS.csv'))
+
+simResults = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_63crushfacil.csv'))
+overlayarea = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Overlay_Area_FWS_CH_3acre_1mill_chg_63crushfacil.csv'))
+
+simResults = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Sim_tabular_FWS_CH_3acre_500it_2mill_chg_63crushfacil.csv'))
+overlayarea = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Overlay_Area_FWS_CH_3acre_2mill_chg_63crushfacil.csv'))
+
+simResults = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_63crushfacil.csv'))
+overlayarea = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Overlay_Area_FWS_CH_3acre_3.764mill_chg_63crushfacil.csv'))
+
+simResults = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Sim_tabular_FWS_CH_3acre_500it_10mill_chg_63crushfacil.csv'))
+overlayarea = read.csv(paste0(CH_dir,'Simulations/Facilities/Crushing/Overlay_Area_FWS_CH_3acre_10mill_chg_63crushfacil.csv'))
+
+
+#pixelareas1$DD = pixelareas1$area_pixel_acres - pixelareas1$area_acres
+#()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
+CHDF = ch_df # ch_df, ch_buff_df
+#()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
+
+names(pixelareas2)[which(colnames(pixelareas2)=="area_OutsidePixel_acres")] = "area_pixel_acres_full"
+
+
+# get the pixel areas for species within and extending beyond CONUS
+AREA = merge(subset(pixelareas1,select=-c(DIFF)),
+             pixelareas2[,c('sciname','area_pixel_acres_full')],
+             by='sciname',all.x=T)
+
+# For CH Buff - add in full area for Green sea turtle which can get raster area for
+# Calculate area_pixel_acres_full by seeing how much more the full area is than clipped area
+#"Chelonia mydas"
+#ch_area2.2$timesmore = ch_area2.2$area_acres_full /ch_area2.2$area_acres
+#ch_area2.2$area_pixel_acres_full = ch_area2.2$area_pixel_acres * ch_area2.2$timesmore
+
+# Fill in NAs for the area_pixel_acres_full with the area for species within CONUS
+AREA$area_pixel_acres_full = 
+  ifelse(is.na(AREA$area_pixel_acres_full),
+         AREA$area_pixel_acres,AREA$area_pixel_acres_full)
+
+AREA$DIFF3= AREA$area_pixel_acres_full-AREA$area_pixel_acres
+
+#-------------------------------------------------------------------------------
+# Summarize duplicates (sum by each SCI ID to get total hits per species)
+
+temps = merge(CHDF,simResults,by='SPEC_ID')
+length(unique(temps$sciname)) # 220 CH buff
+temps = subset(temps,select=-c(SPEC_ID,area_acres))
+
+simResults2 = temps %>% group_by(sciname) %>% summarise(across(where(is.numeric), sum))
+
+
+#----------------------------------------------------------------------------------
+# Mean, Median, 90% Confidence Interval of Mean and percentiles
+
+
+simResults3 = data.frame(sciname = simResults2$sciname,
+                         mean=NA, median=NA,
+                         CI_95_lower=NA, CI_95_upper=NA, 
+                         Percentile_5th=NA, 
+                         Percentile_95th = NA)
+
+for(i in 1:nrow(simResults3)){
+  print(i)
+  temp = as.numeric(simResults2[i,-c(1)])
+
+  simResults3[i,'mean'] = round(mean(temp),1)
+  simResults3[i,'median'] = round(median(temp),1)
+  simResults3[i,'CI_95_lower'] = round(t.test(temp, conf.level = 0.90)$conf.int[1],1)
+  simResults3[i,'CI_95_upper'] = round(t.test(temp, conf.level = 0.90)$conf.int[2],1)
+  simResults3[i,'Percentile_5th'] =quantile(temp,0.05,na.rm=T)
+  simResults3[i,'Percentile_95th'] =quantile(temp,0.95,na.rm=T)
+  
+}
+
+nrow(simResults3) # 220
+
+# Convert freq of hits to acres (each pixel = 3 acres)
+simResults3$mean_acres_impac = simResults3$mean * 3
+simResults3$median_acres_impac = simResults3$median * 3
+simResults3$CI_95_lower_acres_impac = simResults3$CI_95_lower * 3
+simResults3$CI_95_upper_acres_impac = simResults3$CI_95_upper * 3
+simResults3$Percentile_5th_acres_impac = simResults3$Percentile_5th * 3
+simResults3$Percentile_95th_acres_impac = simResults3$Percentile_95th * 3
+
+
+# Add on Common Name
+ch_name = unique(CHDF[,c('sciname','comname')])
+length(unique(ch_name$sciname))
+length(unique(ch_name$comname))
+
+simResults3 = merge(simResults3,ch_name,by='sciname')
+
+nrow(simResults3) # 58
+
+
+# Add on Overlay Areas for each species
+overlayarea2 = merge(CHDF,overlayarea[,c('SPEC_ID','overlay_area_acres')],by='SPEC_ID')
+simResults3 = merge(simResults3,overlayarea2[,c('sciname','overlay_area_acres')],by='sciname')
+
+nrow(simResults3) # 58
+
+simResults4 = 
+  simResults3[,c('sciname','comname',
+                 'mean_acres_impac','median_acres_impac',
+                 'CI_95_lower_acres_impac','CI_95_upper_acres_impac',
+                 'Percentile_5th_acres_impac','Percentile_95th_acres_impac',
+                 'overlay_area_acres')]
+
+
+nrow(simResults4) # 220
+
+# Add in Area and do calculations
+ch_area2 = AREA %>% group_by(sciname) %>% 
+  summarize(area_acres = sum(area_acres),
+            area_acres_full = sum(area_acres_full),
+            area_pixel_acres = sum(area_pixel_acres),
+            area_pixel_acres_full = sum(area_pixel_acres_full)) %>% unique()
+
+simResults5 = merge(simResults4,ch_area2,by='sciname')
+#simResults5 = merge(simResults5,pixelareas3,by='sciname',all.x=T)
+
+nrow(simResults5) # 58
+
+# Fill in NAs for the area_OutsidePixel_acres with the area for species within CONUS
+# simResults5$area_OutsidePixel_acres = 
+#   ifelse(is.na(simResults5$area_OutsidePixel_acres),
+#          simResults5$area_pixel_acres,simResults5$area_OutsidePixel_acres)
+
+# To deal with small habit areas, need to make minimum habitat area be 30 acreas
+#simResults5$area_acres[simResults5$area_acres <30]=30
+
+# simResults5$mean_prc_spec_CONUS_area_convert =
+#   100*simResults5$mean_acres_impac / simResults5$area_acres
+# simResults5$mean_prc_spec_FULL_area_convert =
+#   100*simResults5$mean_acres_impac / simResults5$area_acres_full
+
+simResults5$prc_spec_PIXELAREA_intersected = 
+  100*simResults5$overlay_area_acres / simResults5$area_pixel_acres
+simResults5$mean_prc_spec_PIXELAREA_convert = 
+  100*simResults5$mean_acres_impac / simResults5$area_pixel_acres
+simResults5$mean_prc_spec_FULL_PIXELAREA_convert =
+  100*simResults5$mean_acres_impac / simResults5$area_pixel_acres_full # area_OutsidePixel_acres
+
+
+
+names(simResults5)[which(colnames(simResults5)=="area_acres")] = "total_spec_area_acres"
+names(simResults5)[which(colnames(simResults5)=="area_acres_full")] = "total_spec_area_acres_full"
+names(simResults5)[which(colnames(simResults5)=="area_pixel_acres")] = "total_spec_pixelarea_acres"
+names(simResults5)[which(colnames(simResults5)=="area_pixel_acres_full")] = "total_spec_pixelarea_acres_full"
+names(simResults5)[which(colnames(simResults5)=="overlay_area_acres")] = "Intersected_Pixels_area_acres"
+
+nrow(simResults5) # 220
+options(scipen = 999) 
+
+#--------------------------------------------------------------------------------
+# QA Checks:
+simResults5$CheckDiffPixArea_ShapeArea =
+  simResults5$total_spec_pixelarea_acres - simResults5$total_spec_area_acres
+
+simResults5$CheckDiffPixAreaFull_ShapeAreaFull =
+  simResults5$total_spec_pixelarea_acres_full - simResults5$total_spec_area_acres_full
+
+simResults5$CheckDiff_AreaFull_Area =
+  simResults5$total_spec_area_acres_full - simResults5$total_spec_area_acres
+
+simResults5$CheckDiff_PixAreaFull_PixArea =
+  simResults5$total_spec_pixelarea_acres_full - simResults5$total_spec_pixelarea_acres
+
+# CH simulation acres / AL acres 
+1000000/31978761
+2000000/31978761
+3764000/31978761
+10000000/31978761
+
+# simResults5$Check_diff1mill_landcoversion =
+#   100*(simResults5$mean_prc_spec_PIXELAREA_convert -
+#          simResults5$prc_spec_PIXELAREA_intersected*0.03127075) /
+#  simResults5$mean_prc_spec_PIXELAREA_convert
+# simResults5$Check_diff2mill_landcoversion =
+#   100*(simResults5$mean_prc_spec_PIXELAREA_convert -
+#          simResults5$prc_spec_PIXELAREA_intersected*0.06254151) /
+#   simResults5$mean_prc_spec_PIXELAREA_convert
+# simResults5$Check_diff3.7mill_landcoversion =
+#   100*(simResults5$mean_prc_spec_PIXELAREA_convert -
+#          simResults5$prc_spec_PIXELAREA_intersected*0.1177031) /
+#   simResults5$mean_prc_spec_PIXELAREA_convert
+simResults5$Check_diff10mill_landcoversion =
+  100*(simResults5$mean_prc_spec_PIXELAREA_convert -
+         simResults5$prc_spec_PIXELAREA_intersected*0.3127075) /
+  simResults5$mean_prc_spec_PIXELAREA_convert
+#--------------------------------------------------------------------------------
+# SAVE
+
+
+#write.csv(simResults5,paste0(CH_dir,'Results/Facilities/Results_3acre_FWS_CH_1Mchg_500it_63CrushFacilities.csv'),row.names=F)
+#write.csv(simResults5,paste0(CH_dir,'Results/Facilities/Results_3acre_FWS_CH_2Mchg_500it_63CrushFacilities.csv'),row.names=F)
+#write.csv(simResults5,paste0(CH_dir,'Results/Facilities/Results_3acre_FWS_CH_3.764Mchg_500it_63CrushFacilities.csv'),row.names=F)
+#write.csv(simResults5,paste0(CH_dir,'Results/Facilities/Results_3acre_FWS_CH_10Mchg_500it_63CrushFacilities.csv'),row.names=F)
+
+
+```
+
 
 #----------------------------------------------------------------------------------------------
 # STEP4: Summarize Results

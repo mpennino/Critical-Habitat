@@ -1,0 +1,476 @@
+---
+title: "OTAQ ESA BE"
+author: "Scott Alford"
+format: html
+---
+
+## Packages
+* `sf`, `tydverse`, and `units` are primary packages for layer contruction, but others useful
+```{r}
+#| output: false
+library(arrow)
+library(data.table)
+library(doParallel)
+library(foreach)
+library(ggpubr)
+library(ggridges)
+library(ggspatial)
+library(hexbin)
+library(knitr)
+library(parallel)
+library(patchwork)
+library(RColorBrewer)
+library(readr)
+library(scales)
+library(sf)
+library(sfarrow)
+library(StreamCatTools)
+library(stringr)
+library(terra)
+library(tidyterra)
+library(tidyverse)
+library(USA.state.boundaries)
+library(viridis)
+library(units)
+```
+
+## Crop Cover change
+
+### Bar plot for annual NLCD crop cover 2010 - 2025
+* Read in VATs and extract number of pixels (30 m x 30 m) of NLCD cropland (82).
+  - Latest NLCD years (2024, 2025) do not currently have VATs. Info entered manually.
+```{r}
+Year <- 2010:2025
+
+lcdf <- as.data.frame(Year) |> 
+  mutate(Cropland = 0)
+
+NLCD_dir <- "//aa/ord/ORD/DATA/LAB/COR/Geospatial_Library_Projects/StreamCat/LandscapeRasters/QAComplete/"
+
+for (yr in Year) {
+  if (file.exists(paste0(NLCD_dir, "Annual_NLCD_LndCov_", yr, "_CU_C1V0.tif.vat.dbf"))) {
+    
+    NLCD <- st_read(paste0(NLCD_dir, "Annual_NLCD_LndCov_", yr, "_CU_C1V0.tif.vat.dbf"))
+    
+    lcdf[lcdf$Year == yr, ]$Cropland <- NLCD[NLCD$Value == 82, ]$Count*0.0009
+  }
+}
+
+# last 2 NLCDs don't have .dbf so entering from ArcGIS manually
+
+lcdf[lcdf$Year == 2024, ]$Cropland <- 1416725842*0.0009
+lcdf[lcdf$Year == 2025, ]$Cropland <- 1410158643*0.0009
+
+
+croparea_bar <- ggplot(lcdf, aes(x = Year, y = Cropland)) +
+  geom_col(fill = "#d8b365") +
+  scale_y_continuous(expand = F, #limits = c(1230000, 1310000),
+                     breaks = c(1240000, 1260000, 1280000, 1300000),
+                     labels = c("1.24", "1.26", "1.28", "1.30")) +
+  scale_x_continuous(limits = c(2009, 2026), breaks = seq(2010, 2025, by = 5)) +
+  labs(x = "Year", y = expression(Crop~Cover~(10^{6}~km^{2}))) +
+  coord_cartesian(ylim = c(1.23e6, 1.31e6))+
+  theme_bw() +
+  theme(panel.grid = element_blank(),
+        # axis.title = element_text(face = "bold"),
+        # axis.text = element_text(face = "bold"),
+        # axis.title.x = element_blank(),
+        # axis.title.y = element_blank(),
+        # strip.background = element_blank(),
+        strip.text = element_blank(),
+        plot.caption = element_text(hjust = 0),
+        plot.title = element_text(hjust = 0.5),
+        legend.position = 'none') 
+
+ggsave("croparea_col_093026.png", croparea_bar, height = 4, width = 5, dpi = 600)
+
+```
+
+### Crop Change Map 2020 - 2025
+Alternative:
+  - use 2020 crop cover to make a mask
+  - mask 2025
+  - plot masked 2025 as binomial (2025 = 82 or not)
+  - plot 2025 crop over the top
+```{r}
+NLCD2020 <- terra::rast("//aa/ord/ORD/DATA/LAB/COR/Geospatial_Library_Projects/StreamCat/LandscapeRasters/QAComplete/Annual_NLCD_LndCov_2020_CU_C1V0.tif")
+
+NLCD2025 <- terra::rast("//aa/ord/ORD/DATA/LAB/COR/Geospatial_Library_Projects/StreamCat/LandscapeRasters/QAComplete/Annual_NLCD_LndCov_2025_CU_C1V2.tif")
+
+# --- Alignment step (ArcGIS Snap Raster equivalent) ---
+# Choose r1 as the reference grid
+if (!crs(NLCD2020) == crs(NLCD2025)) {
+    NLCD2025 <- project(NLCD2025, NLCD2020)  # reproject if needed
+}
+
+NLCD2025 <- resample(NLCD2025, NLCD2020, method = "near")  # align grid
+
+# --- Create output raster with specified values ---
+crop_change1 <- classify(c(NLCD2020, NLCD2025), 
+                   rcl = matrix(ncol = 3, byrow = TRUE, data = c(
+                       82, 82, 82,     # both 82 → 82
+                       82, NA, -82,    # r1=82, r2!=82 → -82
+                       NA, 82, 182     # r1!=82, r2=82 → 182
+                   )),
+                   others = NA)
+# Note: classify() here is illustrative; we'll use direct logic for clarity
+
+crop_change1 <- terra::as.factor(crop_change1)
+
+# Direct logic approach (more explicit and NA-safe)
+crop_change <- rast(NLCD2020)  # empty raster with same geometry
+values(crop_change) <- NA  # initialize with NA
+
+# Both 82
+crop_change[(NLCD2020 == 82) & (NLCD2025 == 82)] <- 82
+# r1=82, r2!=82
+crop_change[(NLCD2020 == 82) & (NLCD2025 != 82)] <- -82
+# r1!=82, r2=82
+crop_change[(NLCD2020 != 82) & (NLCD2025 == 82)] <- 182
+
+crop_change1 <- terra::as.factor(crop_change)
+
+r_crs <- sf::st_crs(terra::crs(NLCD2020, proj = TRUE))
+
+
+### State boundaries ###
+data(state_boundaries_wgs84)
+states <- state_boundaries_wgs84 %>% 
+  filter(!STATE_ABBR %in% c('HI', 'PR', 'AK', 'MP', 'GU', 'AS', 'VI'), TYPE == 'Land') |> 
+  st_transform(crs = r_crs)
+
+bb_states <- sf::st_bbox(states)
+
+changemap <- ggplot() +
+  geom_spatraster(data = crop_change1, na.rm = TRUE, maxcell = 3e6) +
+  scale_fill_manual(
+    values = c("-82" = "transparent", "82" = "transparent", "182" = "#8c510a"),
+    breaks = c("-82", "82", "182"),
+    labels = c("Loss", "Maintain", "Gain"),
+    na.value = NA, drop = FALSE
+  ) +
+  geom_sf(data = states, fill = NA, color = '#8B8989', linewidth = 0.2) +
+  coord_sf(
+    crs = r_crs, expand = FALSE,
+    xlim = c(bb_states["xmin"], bb_states["xmax"]),
+    ylim = c(bb_states["ymin"], bb_states["ymax"])
+  ) +
+  theme_void() +
+  theme(legend.position = "right",
+        legend.title = element_blank(),
+        legend.key.size = unit(0.1, 'in'))
+
+
+ggsave("CropCover_20202025_onlygain.png",
+       plot = changemap,
+       width = 6, 
+       height = 5, 
+       units = "in", 
+       dpi = 600)
+
+```
+
+## Action Area
+Contruct the action area based off of CSB 2018-2025 layer 
+1. filter for CDL codes that include corn, soy, and canola (1, 5, 26, 31, 225, 226, 228, 237, 239, 240, 241, 254) in the 2025 column
+2. `st_union` followed by `st_cast` used to combine parcels of all focal codes and then separate into indvidual polygons
+  - `st_union` step takes a day and a half.
+  - Python/ArcGIS handles the dissolve much more efficiently.
+3. `st_area` is nescessary to calculate area of individual parcels after dissolve
+4. filter for parcels 15 acres (60,702.846336 m2) and larger 
+5. add 5 mile (8,046.72 m) buffer around remaining parcels
+
+```{r}
+croplist <- c(1, 5, 26, 31, 225, 226, 228,
+              237, 239, 240, 241, 254)
+
+CSB_filt_diss <-  
+  st_read("2025 Update/NationalCSB_2018-2025_rev23/NationalCSB_2018-2025_rev23/CSB1825.gdb",
+          layer = "national1825") |>
+  filter(CDL2025 %in% croplist) |> 
+  st_union() |> 
+  st_cast("POLYGON", group_or_split = TRUE) |> 
+  mutate(area_m2 =  drop_units(st_area(SHAPE))) |> 
+  filter(area_m2 >= 60702.846336) |> 
+  st_buffer(dist = 8046.72) |> 
+  st_union()
+
+st_write(CSB_filt_diss, dsn = "2025 Update/Action_Area.gdb",
+         layer = "CSB2025_filtered")
+```
+* Method above avoids using Python/ArcGIS for those without ESRI license
+* There are slight differences at boundaries of buffers in final outputs (see QA notes) but they are minimal
+
+## Action Area Map
+```{r}
+
+# availableland <- rast("2025 Update/AvailableLand_2025_noprotect_nostream.tif")
+# 
+# availableland <- terra::ifel(availableland > 0, 2, NA) |>
+#    terra::as.factor()
+#   
+# r_crs <- sf::st_crs(terra::crs(avaailableland, proj = TRUE))
+
+actionarea <- st_read(dsn = "2025 Update/Action_Area.gdb",
+         layer = "CSB2025_filtered") |> 
+ # st_transform(r_crs) |> 
+  mutate(ActArea = as_factor(1))
+
+aa_crs <- sf::st_crs(actionarea)
+
+NMFSCH_layers <- st_layers("2025 Update/NMFS_CH.gdb")$name
+  
+NMFSCH_bounds <- lapply(NMFSCH_layers, function(layer_name) {
+  st_read("2025 Update/NMFS_CH.gdb", layer = layer_name, quiet = TRUE)
+}) |> 
+  bind_rows() |> 
+  st_transform(aa_crs) |> 
+  st_make_valid() |> 
+  st_union() |> 
+  mutate(NMFS = as_factor(2))
+
+target_crs <- st_crs(NMFSCH_bounds[[1]])
+layer_list <- lapply(NMFSCH_bounds, function(x) {
+  if (st_crs(x) != target_crs) {
+    st_transform(x, target_crs)
+  } else {
+    x
+  }
+})
+
+mergedbound <- layer_list |> 
+  bind_rows() |> 
+  st_union() |> 
+  mutate(NMFS = as_factor(2)) |> 
+  st_transform(aa_crs)
+
+data(state_boundaries_wgs84)
+states <- state_boundaries_wgs84 %>% 
+  filter(!STATE_ABBR %in% c('HI', 'PR', 'AK', 'MP', 'GU', 'AS', 'VI'), TYPE == 'Land') |> 
+  st_transform(crs = aa_crs)
+
+bb_states <- sf::st_bbox(states)
+
+USbound <- states |> 
+  summarise(geometry = st_union(Shape))
+
+aa_plot <- ggplot() +
+  geom_sf(data = actionarea, aes(fill = ActArea), color = "black", linewidth = 0.1) +
+  # geom_sf(data = NMFSCH_bounds, color = "black", alpha = 0.05, linewidth = 0.8) +
+  # geom_spatraster(data = availableland, na.rm = TRUE, maxcell = 3e6) +
+  scale_fill_manual(
+    values = c("1" = "#FFE7BA", "2" = NA),
+    breaks = c("1","2"),
+    labels = c("Action Area","Critical Habitat"),
+    na.value = NA, drop = FALSE
+  ) +
+  geom_sf(data = states, fill = NA, color = '#8B8989', linewidth = 0.2) +
+  coord_sf(
+    crs = aa_crs, expand = FALSE,
+    xlim = c(bb_states["xmin"]*1.1, bb_states["xmax"]*1.1),
+    ylim = c(bb_states["ymin"], bb_states["ymax"])
+  ) +
+  #labs(tag = "A)") +
+  theme_void() +
+  theme(legend.position = "right",
+        legend.title = element_blank(),
+        legend.key.size = unit(0.1, 'in'))
+
+ggsave("2025 Update/Figures/actarea_102326.png",
+       plot = aa_plot,
+       width = 6, 
+       height = 5, 
+       units = "in", 
+       dpi = 600)
+
+```
+
+## Available Land
+Intersect 2025 NLCD with Action Area
+* Filter 2025 NLCD to convertable codes (52, 71, 81, 95)
+  - filter takes 20 min in R, slightly faster in Python
+```{r}
+start_time <- Sys.time()
+
+convertable <- c(52, 71, 81, 95)
+
+NLCD <- terra::rast("2025 Update/Annual_NLCD_LndCov_2025_CU_C1V2.tif")
+
+available_land <- terra::ifel(NLCD %in% convertable, NLCD, NA)
+
+end_time <- Sys.time()
+
+end_time - start_time
+
+terra::writeRaster(available_land, "2025 Update/NLCDfilt_2025.tif")
+```
+* Filter to pixels falling within Action Area using `terra` functions
+  1. Read in ActionLC raster and Action Area polygon
+  2. Check to make sure CRS are same.
+  3. Use Action Area as mask to filter NLCD
+    - data too large for `extract()` returns memory error : `Error: std::bad_alloc`
+    - set `touches = F` in `mask()` to only include pixels whose centroid fall in polygon
+    - can not mask polygon with raster using `mask()`
+```{r}
+
+ActionLC <- terra::rast("2025 Update/NLCDfilt_2025.tif")
+
+action_area <- vect("2025 Update/Action_Area.gdb")
+
+if (!crs(ActionLC) == crs(action_area)) {
+  action_area <- terra::project(action_area, crs(ActionLC))  # Reproject polygon to match raster CRS
+}
+
+ActionLC_crop <- crop(ActionLC, action_area)
+
+available_land_vec <- mask(ActionLC_crop, action_area, touches = F)
+
+terra::writeRaster(available_land, "2025 Update/AvailableLand_2025.tif")
+```
+
+## Remove Proctected Lands
+```{r}
+available_land <- terra::rast("2025 Update/AvailableLand_2025.tif")
+
+AL2 <- round(available_land)
+
+terra::writeRaster(AL2[[1]], "2025 Update/AvailableLand_2025_2.tif",
+                   datatype = "INT4U",  # unsigned 32‑bit integer
+                   overwrite = TRUE)
+
+# Above simplifies and results in much smaller file
+
+protected <- vect("2025 Update/Protected_Areas/PAD_US_domains1to3_Dissolved.shp")  
+# can't dissolve as a vect() but may speed things up if that is done first
+if (!crs(available_land) == crs(protected)) {
+  protected <- terra::project(protected, crs(available_land))  # Reproject polygon to match raster CRS
+}
+
+# Protected layer contains marine reserves and has much larger extent than CONUS
+prot_crop <- crop(protected, available_land)
+
+AL_noprotect <- mask(available_land, prot_crop, touches = F, inverse = T)
+# takes at least 8 hr... try simplifying protected layer first (still multi part above)
+
+AL_noprotect_int <- round(AL_noprotect)
+# should simplify raster
+
+AL_noprotect[[1]]
+
+terra::writeRaster(AL_noprotect_int[[1]], "2025 Update/AvailableLand_2025_noprotected2.tif",datatype = "INT4U",  # unsigned 32‑bit integer
+  overwrite = TRUE) 
+
+
+# area comparison
+all_AL <- st_read("2025 Update/AvailableLand_2025_2.tif.vat.dbf") |> 
+  summarise(area = sum(Count)*0.0009)
+
+noprot_AL <- st_read("2025 Update/AvailableLand_2025_noprotected2.tif.vat.dbf") |> 
+  summarise(area = sum(Count)*0.0009)
+
+(all_AL$area - noprot_AL$area)/all_AL$area
+```
+* Reduces AL by 12%
+
+## Remove NHD streams
+```{r}
+
+AL_noprot <- terra::rast("2025 Update/AvailableLand_2025_noprotected2.tif")
+
+stream_files <- list.files(path = "D:/TestD/FullStreams/", pattern = "^FullStreams_[A-Za-z0-9]{3}\\.tif$", full.names = T) |> 
+  as.list()
+
+fullstart <- Sys.time()
+print(paste0("Started at: ", fullstart))
+
+for (i in seq(stream_files)) {
+  streamfile <- terra::rast(stream_files[[i]])
+  
+  # Check CRS
+  if (!crs(AL_noprot) == crs(streamfile)) {
+    streamfile <- project(streamfile, AL_noprot)  # Reproject if CRS differs
+  }
+  
+  # Check resolution
+  if (!all(res(AL_noprot) == res(streamfile))) {
+    streamfile <- resample(streamfile, AL_noprot)  # Match resolution
+  }
+  
+  # Check origin/grid alignment
+  if (!all(origin(AL_noprot) == origin(streamfile))) {
+    streamfile <- resample(streamfile, AL_noprot)  # Align grid
+  }
+  
+  start_time <- Sys.time()
+  print(paste0(i, " at ", start_time))
+  
+  AL_noprot[!is.na(streamfile)] <- NA
+  
+  end_time <- Sys.time()
+  
+  itime <- end_time - start_time
+  print("time elapsed: ", itime)
+}
+
+fullend <- Sys.time()
+print(paste0("Total Time: ", fullend - fullstart))
+
+terra::writeRaster(AL_noprot, "2025 Update/AvailableLand_2025_noprotect_nostream.tif",datatype = "INT4U",  # unsigned 32‑bit integer
+  overwrite = TRUE)
+
+```
+* Takes about 7 hr to run in sequence
+
+### Change from removing NHD streams
+  * value attribute tables created in ArcGIS
+```{r}
+nopro <- st_read("2025 Update/AvailableLand_2025_noprotected2.tif.vat.dbf") |> 
+  rename(wstream = Count) |> 
+  mutate(wstream_sqkm = wstream*0.0009)
+
+compdf <- st_read("2025 Update/AvailableLand_2025_noprotect_nostream.tif.vat.dbf") |> 
+  rename(nostream = Count) |> 
+  mutate(nostream_sqkm = nostream * 0.0009) |> 
+  left_join(nopro, by = "Value") |> 
+  mutate(change_count = wstream - nostream,
+         change_sqkm = (wstream - nostream)*0.0009,
+         change_perc = (1 - nostream/wstream)*100)
+
+(sum(compdf$wstream_sqkm) - sum(compdf$nostream_sqkm))
+(1 - (sum(compdf$nostream_sqkm)/sum(compdf$wstream_sqkm)))*100
+```
+* 26666.3 km2 change (2.6%)
+  - 52: 130800.5 to 128069.1 (2731.3 km2; 2.1%)
+  - 71: 442065.1 to 429947.8 (12117.3 km2; 2.7%)
+  - 81: 402203.6 to 393661.5 (8542.1 km2; 2.1%)
+  - 95: 43100.3 to 39824.8 (3275.5 km2; 7.6%)
+
+## FWS exploration
+```{r}
+
+FWS_CH <- st_read("D:/OTAQ/2025 Update/USFWS_species/Critical Habitat/CRITHAB_POLY.shp")
+
+# species
+length(unique(FWS_CH$sciname))
+
+unique(FWS_CH$listing_st)
+
+FWS_Range2 <- st_read("D:/OTAQ/2025 Update/USFWS_species/Range/usfws_complete_species_current_range_2.shp") |> 
+  st_drop_geometry()
+
+FWS_Range <- st_read("D:/OTAQ/2025 Update/USFWS_species/Range/usfws_complete_species_current_range_1.shp") |> 
+  st_drop_geometry() |> 
+  bind_rows(FWS_Range2)
+  
+
+length(unique(FWS_Range$SCINAME))
+
+unique(FWS_Range1$STATUS_ABB)
+
+listings <- c("Endangered", "Threatened", "Experimental Population, Non-Essential", "Proposed Threatened", "Proposed Endangered")
+
+fws_range_filt <- dplyr::filter(FWS_Range1, STATUS_ABB %in% listings)
+
+unique(fws_range_filt$STATUS_ABB)
+length(unique(fws_range_filt$SCINAME))
+```

@@ -60,7 +60,8 @@ library(clipr)
 library(USA.state.boundaries)
 library(fst)
 library(units)
-
+library(terra)
+library(exactextractr)
 # states_sf =  us_states() # from USAboundaries package
 # states_sf = st_as_sf(states_sf)
 states_sf = st_as_sf(state_boundaries_wgs84)
@@ -99,7 +100,7 @@ ch_fws = drop_units(ch_fws)
 ch_fws$SPEC_ID = seq(1:nrow(ch_fws)) 
 
 #ch_df = st_drop_geometry(ch_fws[,c("sciname",'comname','area_acres',"SPEC_ID")])
-ch_df = st_drop_geometry(ch_fws[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
+ch_fws_df = st_drop_geometry(ch_fws[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
 
 write.csv(ch_df,paste0(CH_dir,'FWS_crithab_all_layers/dataframe_FWS_CH_2026.csv'),row.names=F)
 
@@ -7669,6 +7670,205 @@ f10 = read.csv(paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_10Mchg_500i
 ```
 #--
 
+# Testing nested list with doParallel
+# Sim Fract - Soy - 1 million
+* if Sample 1000000 acres with 3 acre grid size, 1254667 3 acre pixel
+* 31978761 acres of available land (Within Crushing Facilities) total/ 3 acre pixels = 10659587 pixels
+```{r}
+
+library(parallel)
+library(doParallel)
+library(foreach)
+
+# Create Table representing number of pixels/ag plots in each of the 3 categories:
+# 1. Species land not overlapping with Available land
+# 2. Available land not overlapping with species land
+# 3. Species land overlapping with available land
+
+sampsize = 333333 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
+iterations = 500
+AL_pixels = 10659587 # total available land as 3 acre pixels (see notes above)
+
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files
+
+
+#-------------------------------------------------------------------------------
+# Create list of raster values (stored as vector) for AL & CH overlays
+start_time <- Sys.time()
+values_list_all_ = list()
+#for (z in 1:round(num_files/2,0)){
+for (z in 1:num_files){
+
+  #print(paste0('part ',z,' of ',round(num_files/2,0)))
+  print(paste0('part ',z,' of ',num_files))
+
+  wrapped_list =
+    readRDS(paste0(CH_dir2,'Overlays/SoyFacil/Overlay_FWS_CH_3acre_AL_Fractional_SoyFacil_part',z,'.rds'))
+  overlay_part = lapply(wrapped_list, unwrap)
+
+# Create list of raster value dataframes 
+values_list = list()
+for(i in 1:length(overlay_part)){
+  print(paste0('species ',i,' of ',length(overlay_part)))
+  
+  temp <- tryCatch({ # ERROR HANDLING (in case all same value)
+    values(overlay_part[[i]]) # values(r_class, dataframe = TRUE)
+    }, error = function(e) {
+      NA })
+  #names(temp)[1] = "value"
+  temp = na.omit(temp) # remove NAs
+  temp = temp[temp !=0] # remove zeros
+
+  values_list[[i]] = temp
+
+}
+values_list_all_[[z]] = values_list
+#values_list_all_[[z]] = unlist(values_list, recursive = FALSE)
+
+#rm(values_list)
+rm(wrapped_list)
+rm(overlay_part)
+gc()
+
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 11.89622 mins
+
+gc()
+
+# Extract list of lists into single list
+values_list_all1 <- unlist(values_list_all_, recursive = FALSE)
+#rm(values_list_all_)
+
+# Remove species with no values
+values_list_all <- values_list_all1[lengths(values_list_all1) > 0]
+
+#-------------------------------------------------------------------------------
+
+# Extract the SPEC_ID from from the most common value within first 30 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+#ID_LIST2$mean = rowMeans(ID_LIST2,na.rm=T)
+#ID_LIST2$median = apply(ID_LIST2, 1, median, na.rm = TRUE)
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
+
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+overlaypixels = ID_LIST
+overlaypixels$n_SPEC_yes_AL = NA
+for(i in 1: length(values_list_all)){
+  temp = values_list_all[[i]]
+  n_SPEC = sum(temp >0)
+  overlaypixels[i,'n_SPEC_yes_AL'] = n_SPEC
+}
+overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3 # * 3 acres per pixel
+
+#-------------------------------------------------------------------------------
+# Create DF with empty columns using a loop for each ID
+tableoverlay_num = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_num[[new_col_name]] <- NA 
+}
+
+tableoverlay_area = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_area[[new_col_name]] <- NA 
+}
+
+
+# The simulation loop ----------------------------------------------------------
+
+numCores <- detectCores()
+registerDoParallel(numCores-24) #
+
+start_time <- Sys.time()
+over_out = foreach(i=1:length(values_list_all)) %dopar% {
+
+#for(i in 1:length(values_list_all)){
+  #print(paste0('SPEC ',i,' of ',length(values_list_all)))
+
+  samp = values_list_all[[i]] # extract species overlay values
+  id_num = trunc(median(samp)) # get median value (which should be SPEC_ID unless lots of pixels with full coverage)
+  #test = data.frame(value = samp)
+  samp2 = samp[samp >= (id_num-1)]   # remove any values less than SPEC_ID-1 number
+  #test2 = data.frame(value = samp2)
+  samp3 = ifelse(samp2 %% 1 ==0,samp2-1,samp2) # if zero on right of decimal means 100% coverage so SPEC_ID is one less
+  #test3 = data.frame(value = samp3)
+  id_num2 = trunc(median(samp3)) # should give the true SPEC_ID
+  samp4 = samp3[samp3 >= (id_num2)]   # remove any values less than SPEC_ID number (due to issues with overlay - small %)
+  #test4 = data.frame(value = samp4)
+
+  #------------------------------------------------------------------------------
+  # remove the species ID number
+  samp5 = samp4 %% 1
+  #test5 = data.frame(value = samp5)
+
+  # Zeros actually mean 100% coverage and need to be converted to 1s
+  samp6 = ifelse(samp5==0,1,samp5) # if zero on right of decimal means 100% coverage so SPEC_ID is one less
+
+  # Add rows for available land pixels
+  temp_pix = AL_pixels - length(samp6)
+  al_vec <- rep(0, temp_pix)
+  samp7 = c(samp6,al_vec)
+  
+  DF_num = tableoverlay_num[i,]
+  DF_area = tableoverlay_area[i,]
+
+  for(j in 1:iterations){
+    #print(paste0('SPEC ',i,' iteration ',j))
+  
+    # Random Sampling
+    random_sample <- sample(samp7, size = sampsize,replace=F)
+       
+    # Counts number of 30 acre pixel cells randomly sampled 
+    n_SPEC_yes_AL = sum(random_sample >0)
+    area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
+    DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
+    DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
+  }
+  tableoverlay_num[i,] = DF_num
+  tableoverlay_area[i,] = DF_area
+  
+  tab_list = list(tableoverlay_num,tableoverlay_area)
+  
+  over_out = tab_list
+  
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 3.48274 mins
+
+# When you're done, clean up the cluster
+stopImplicitCluster()
+gc()
+
+CH_SPEC <- do.call(rbind, sapply(my_list, `[[`, 1))
+
+test = over_out[[1]]
+test1 = test[[1]]
+test2 = test[[2]]
+#-------------------------------------------------------------------------------
+
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_1mill_chg_SoyFacil.csv'),row.names=F)
+write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_SoyFacil_num.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS_CH_3acre_500it_1mill_chg_SoyFacil_area.csv'),row.names=F)
+
+
+```
+
+
+#------
+
 # Check Projections
 ```{r}
 PARTS = list()
@@ -7829,6 +8029,255 @@ end_time <- Sys.time(); end_time - start_time
 
 ```
 
+# Overlay for All BE2 Available Land (fixing save issue - single raster saving)
+```{r}
+
+library(raster)
+library(terra)
+al_dir = "D:/ArcGIS/Collaborations/2025_Critical_Habitat/Available_Land/"
+
+loaded_wrapped_list <- readRDS(paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_terra_coverage_fraction_Wrapped_All.rds'))
+CH_list_r <- lapply(loaded_wrapped_list, unwrap)
+
+#al_stars = readRDS(paste0(al_dir,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp.rds')) # see code below
+
+# Check projection
+#projection(as(al_stars, "Raster"))
+#projection(as(CH_list_r[[1]], "Raster"))
+
+al_dir2 = "D:/ArcGIS/Collaborations/2026_Critical_Habitat/Available_Land/"
+
+# Convert to terra raster
+# al_terra1 <- rast(al_stars)
+# al_terra <- project(al_terra1, "epsg:5070")
+# writeRaster(al_terra, paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'), overwrite=TRUE)
+al_terra = rast(paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'))
+
+
+# 1. Create a template raster with your desired resolution (e.g., 100x100 units)
+r_template <- rast(ext(al_terra), resolution = 110.2, crs = crs(al_terra))
+
+# 2. Resample the original raster to the template
+al_terra2 <- resample(al_terra, r_template, method = "bilinear") # use "near" for categorical data
+
+# Reclassify to make sure all values are either NA or -2000
+rcl1 <- matrix(c(-Inf, 0, -2000), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+al_terra2 <- classify(al_terra2, rcl1, right = FALSE) 
+rcl2 <- data.frame(is = c(0), becomes = c(NA)) # NA if outside Available land
+al_terra2 <- classify(al_terra2, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+
+#rcl3 <- data.frame(is = c(0:2000), becomes = c(NA)) # NA if outside Available land
+rcl3 <- matrix(c( 0,Inf, NA), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+
+
+#-------------------------------------------------------------------------------
+
+
+start_time <- Sys.time()
+for (i in 1:nrow(ch_fws)){
+
+  print(paste0('species ',i,' of ',nrow(ch_fws)))
+
+  # loaded_wrapped_list <- 
+  #   readRDS(paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_terra_coverage_fraction_Wrapped_All.rds'))[[i]]
+  # CH_terra2 <- lapply(loaded_wrapped_list, unwrap)
+  CH_terra2 = CH_list_r[[i]]
+  gc()
+#overlay_list = list()
+
+#for(i in 1:length(species_list_part)){
+
+  #CH_terra2 = species_list_part[[i]]
+  
+  # Flag if different resolutions
+  if (identical(round(res(al_terra2)[1],4), round(res(CH_terra2)[1],4)) != TRUE) {
+  warning("!!Warning!! rasters don't have same resolution!!")
+    }
+  
+  ## ERROR HANDLING (if no overlap between rasters)
+  #al_crop_r = crop(al_terra,ext(CH_terra))#,snap='in') 
+  al_crop_r <- tryCatch({ # ERROR HANDLING 
+    al_crop_r = crop(al_terra2,ext(CH_terra2))
+    }, error = function(e) {
+      al_terra2 })
+  
+   ## ERROR HANDLING (if no overlap between rasters)
+  #CH_r = crop(CH_r,extent(al_r)) 
+  CH_terra2 <- tryCatch({ # ERROR HANDLING 
+    CH_terra2 = crop(CH_terra2,ext(al_terra2)) 
+    }, error = function(e) {
+      CH_terra2 })
+  
+  
+  ## ERROR HANDLING (if no overlap between rasters)
+  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
+  CH_terra2 <- tryCatch({ # ERROR HANDLING 
+    CH_terra2 = crop(CH_terra2,extent(al_crop_r)) 
+    }, error = function(e) {
+      CH_terra2 })
+
+  # Force raster1 to adopt the exact extent coordinates of raster2
+  ext(CH_terra2) <- ext(al_crop_r)
+
+   # change pixel resolution:
+  r_template <- rast(ext(CH_terra2), resolution = 110.2, crs = crs(CH_terra2))
+  CH_terra2 <- resample(CH_terra2, r_template, method = "bilinear")   # Resample the original raster to the template
+
+  #-----------------------------------------------------------------------------
+  # Combine the Rasters
+  ## ERROR HANDLING (if no overlap between rasters & dimensions don't match)
+  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
+  al_CH_r3 <- tryCatch({ # ERROR HANDLING (in case all same value)
+    s <- sds(al_crop_r, CH_terra2)
+    r_sum <- app(s, fun = "sum", na.rm = TRUE)   # Sum across the layers, ignoring NA values if desired
+  
+    # As a data frame
+    df_vals <- values(r_sum, dataframe = TRUE)
+    
+    # Reclassify (convert values 0 to 2000 to NA) 
+    r_class <- classify(r_sum, rcl = rcl3)
+    r_class0 <- classify(r_class, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+  
+    al_CH_r3 = r_class0+2000 # used only for manually doing this one species at a time
+    }, error = function(e) {
+        al_CH_r3 <- raster(nrows=10, ncols=10)
+        al_CH_r3[] <- 0 # Assign NA to all cells
+        al_CH_r3 = raster(al_CH_r3)
+        })
+  #overlay_list[[i]] = al_CH_r3
+  writeRaster(al_CH_r3, paste0(CH_dir2,'Overlays/Paper/All_AL2/Overlay_FWS_CH_3acre_AL_Fractional_spec',i,'.tif'), overwrite = TRUE)
+  gc()
+  }
+
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 29.0638 mins
+
+```
+
+
+# Intersect Area
+```{r}
+library(terra)
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/Paper/All_AL2')))
+num_files
+
+# Load into memory before wrapping
+
+
+#-------------------------------------------------------------------------------
+# Create list of raster values (stored as vector) for AL & CH overlays
+start_time <- Sys.time()
+values_list_all_ = list()
+for (z in 1:num_files){
+
+  #print(paste0('part ',z,' of ',round(num_files/2,0)))
+  print(paste0('part ',z,' of ',num_files))
+
+  temp1 =
+    rast(paste0(CH_dir2,'Overlays/Paper/All_AL2/Overlay_FWS_CH_3acre_AL_Fractional_spec',z,'.tif'))
+
+# Create list of raster value dataframes 
+#values_list = list()
+##for(i in 1:length(overlay_part)){
+  #print(paste0('species ',i,' of ',length(overlay_part)))
+  
+  temp <- tryCatch({ # ERROR HANDLING (in case all same value)
+    values(temp1) # values(r_class, dataframe = TRUE)
+    }, error = function(e) {
+      NA })
+  #names(temp)[1] = "value"
+  temp = na.omit(temp) # remove NAs
+  temp = temp[temp !=0] # remove zeros
+
+  #values_list[[i]] = temp
+
+#}
+values_list_all_[[z]] = temp
+#values_list_all_[[z]] = unlist(values_list, recursive = FALSE)
+
+#rm(values_list)
+#rm(wrapped_list)
+#rm(overlay_part)
+gc()
+
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 15.65808 mins
+
+gc()
+
+# Extract list of lists into single list
+#values_list_all1 <- unlist(values_list_all_, recursive = FALSE)
+#rm(values_list_all_)
+values_list_all1 = values_list_all_
+# Remove species with no values
+values_list_all <- values_list_all1[lengths(values_list_all1) > 0]
+length(values_list_all) # 204
+#-------------------------------------------------------------------------------
+
+# Extract the SPEC_ID from from the most common value within first 30 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+#ID_LIST2$mean = rowMeans(ID_LIST2,na.rm=T)
+#ID_LIST2$median = apply(ID_LIST2, 1, median, na.rm = TRUE)
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
+nrow(ID_LIST) # 204
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+intersectarea = ID_LIST
+intersectarea$n_SPEC_yes_AL = NA
+intersectarea$intersect_fractional_area_acres = NA
+
+start_time <- Sys.time()
+for(i in 1: length(values_list_all)){
+ 
+  samp = values_list_all[[i]] # extract species overlay values
+  id_num = trunc(median(samp)) # get median value (which should be SPEC_ID unless lots of pixels with full coverage)
+  #test = data.frame(value = samp)
+  samp2 = samp[samp >= (id_num-1)]   # remove any values less than SPEC_ID-1 number
+  #test2 = data.frame(value = samp2)
+  samp3 = ifelse(samp2 %% 1 ==0,samp2-1,samp2) # if zero on right of decimal means 100% coverage so SPEC_ID is one less
+  #test3 = data.frame(value = samp3)
+  id_num2 = trunc(median(samp3)) # should give the true SPEC_ID
+  samp4 = samp3[samp3 >= (id_num2)]   # remove any values less than SPEC_ID number (due to issues with overlay - small %)
+  #test4 = data.frame(value = samp4)
+
+  #------------------------------------------------------------------------------
+  # remove the species ID number
+  samp5 = samp4 %% 1
+  #test5 = data.frame(value = samp5)
+
+  # Zeros actually mean 100% coverage and need to be converted to 1s
+  samp6 = ifelse(samp5==0,1,samp5) # if zero on right of decimal means 100% coverage so SPEC_ID is one less
+
+  sect_area = sum(samp6*3) # fractional area that intersects
+  n_SPEC = sum(samp >0) # number of pixels that intersects
+  intersectarea[i,'n_SPEC_yes_AL'] = n_SPEC
+  intersectarea[i,'intersect_fractional_area_acres'] = sect_area
+  
+}
+intersectarea$overlay_pixel_area_acres = intersectarea$n_SPEC_yes_AL*3 # * 3 acres per pixel
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 0.494863 secs
+
+
+# Merge Back on Species names
+intersectarea2 = merge(ch_fws_df,intersectarea,by='SPEC_ID')
+
+write.csv(intersectarea2,paste0(CH_dir2,'Simulations/Paper/Intersect_Area_FWS_CH_3acre_All_AL.csv'),row.names=F)
+
+
+```
+
+
 # Sim Fract - All - 1 million
 * if Sample 1000000 acres with 3 acre grid size, 1254667 3 acre pixel
 * 267252377 acres of available land total/ 3 acre pixels = 89084126 pixels
@@ -7847,7 +8296,7 @@ sampsize = 333333 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
 iterations = 500
 AL_pixels = 89084126 # total available land as 3 acre pixels (see notes above)
 
-num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/Paper/All_AL')))
 num_files
 
 #-------------------------------------------------------------------------------
@@ -7982,7 +8431,7 @@ for(i in 1:length(values_list_all)){
     # Random Sampling
     random_sample <- sample(samp7, size = sampsize,replace=F)
        
-    # Counts number of 30 acre pixel cells randomly sampled 
+    # Counts number of 3 acre pixel cells randomly sampled 
     n_SPEC_yes_AL = sum(random_sample >0)
     area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
     DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
@@ -8022,7 +8471,7 @@ sampsize = 666667 # Randomly sample this many 3 acre pixels = 2,000,000 / 3
 iterations = 500
 AL_pixels = 89084126 # total available land as 3 acre pixels (see notes above)
 
-num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/Paper/All_AL')))
 num_files
 
 #-------------------------------------------------------------------------------
@@ -8197,7 +8646,7 @@ sampsize = 1254667 # Randomly sample this many 3 acre pixels = 3.764 mill / 3
 iterations = 500
 AL_pixels = 89084126 # total available land as 3 acre pixels (see notes above)
 
-num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/Paper/All_AL')))
 num_files
 
 #-------------------------------------------------------------------------------
@@ -8372,7 +8821,7 @@ sampsize = 3333333 # Randomly sample this many 3 acre pixels = 1,000,000 / 3
 iterations = 500
 AL_pixels = 89084126 # total available land as 3 acre pixels (see notes above)
 
-num_files <- length(list.files(paste0(CH_dir2,'Overlays/SoyFacil')))
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/Paper/All_AL')))
 num_files
 
 #-------------------------------------------------------------------------------

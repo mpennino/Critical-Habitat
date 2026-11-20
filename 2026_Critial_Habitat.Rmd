@@ -79,7 +79,7 @@ states_boundary = st_union(states_conus)
 ```
 
 
-# Load FWS CH
+# Load FWS CH 2025
 * USFWS = U.S. Fish & Wildlife Service
 ```{r}
 
@@ -157,6 +157,33 @@ names(ch_all_df)[which(colnames(ch_all_df)=="area_acres")] = "area_acres_full"
 
 
 ```
+
+# Load FWC CH 2026
+```{r}
+
+dir_O = "O:/Public/Pennino/Critical_Habitat/2026/"
+  
+ch_fws = st_read(paste0(dir_O,'USFWS_species/Critical Habitat/CRITHAB_POLY.shp'))
+ch_fws <- st_transform(ch_fws, CRS("+init=epsg:5070"))
+
+dim(ch_fws)
+
+ch_fws <- st_make_valid(ch_fws)
+
+ch_fws$area = st_area(ch_fws) # creates area in sq meters
+ch_fws$area_acres = ch_fws$area * 0.000247105
+ch_fws = subset(ch_fws, select= -c(area))
+library(units)
+ch_fws = drop_units(ch_fws)
+
+ch_fws$SPEC_ID = seq(1:nrow(ch_fws)) 
+
+ch_fws_df = st_drop_geometry(ch_fws[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
+
+
+```
+
+
 
 # designated population segments (DPS)
 ```{r}
@@ -1930,6 +1957,13 @@ writeRaster(al_r_mask, paste0(al_dir,"AvailableLand23_raster_3acre_Pixels_over15
 * Step 4: Calculate % of PAD lands that intersect with each species CH (see R code parts 1 and 2 below)
 ```{r}
 
+library(tidyr)
+library(dplyr)
+library(sf)
+dir_O = "O:/Public/Pennino/Critical_Habitat/2026/"
+dir_d = "D:/ArcGIS/Collaborations/2026_Critical_Habitat/"
+
+
 fgdb <- 'D:/ArcGIS/Collaborations/2026_Critical_Habitat/PADUS4/PADUS4_1Geodatabase.gdb'
 # PAD_proc <- sf::st_read(dsn = fgdb, layer = "PADUS4_1Proclamation")
 # PAD_desi <- sf::st_read(dsn = fgdb, layer = "PADUS4_1Designation")
@@ -1944,13 +1978,13 @@ levels(factor(PAD_comb$Category))
 # Aggregate to broader categories
 PAD_comb <- PAD_comb %>%
   mutate(DOMAIN = case_when(
-    Des_Tp=="WA" | Des_Tp=="WA" | Des_Tp=="AgDrain_pctCat" ~ "one",
+    Des_Tp=="WA" ~ "one",
     
     Des_Tp=="NP" | Des_Tp=="NCA"|Des_Tp=="NWR"|Des_Tp=="WSR"|Des_Tp=="WSA"|
       Des_Tp=="RNA"|Des_Tp=="SW"|Des_Tp=="SCA"|Des_Tp=="LCA"|Des_Tp=="PCON"|
       Des_Tp=="CONE"~ "two",
     
-    Des_Tp=="NM"|Des_Tp=="NF"|Des_Tp=="NG"|Des_Tp=="PUB"|Des_Tp=="NT"|Des_Tp=="NWR"|
+    Des_Tp=="NM"|Des_Tp=="NF"|Des_Tp=="NG"|Des_Tp=="PUB"|Des_Tp=="NT"|
       Des_Tp=="NRA"|Des_Tp=="NSBV"|Des_Tp=="NLS"|Des_Tp=="IRA"|Des_Tp=="ACEC"|
       Des_Tp=="RMA"|Des_Tp=="WPA"|Des_Tp=="REA"|Des_Tp=="MIT"|Des_Tp=="SDA"|
       Des_Tp=="OCS"|Des_Tp=="SRMA"|Des_Tp=="LRMA"|Des_Tp=="PRAN"|Des_Tp=="PFOR"|
@@ -1962,36 +1996,62 @@ PAD_comb <- PAD_comb %>%
       Des_Tp=="LHCA"|Des_Tp=="LOTH"|Des_Tp=="PPRK"|Des_Tp=="PREC"|Des_Tp=="PHCA"|
       Des_Tp=="PAGR"|Des_Tp=="POTH"|Des_Tp=="RECE"|Des_Tp=="HCAE"|Des_Tp=="OTHE"|
       Des_Tp=="UNKE"|Des_Tp=="UNK" ~ "four"
-    ))
+  ))
 
+PAD_comb <- PAD_comb %>%
+  mutate(DOMAIN2 = case_when(
+    
+    Des_Tp=="UNK"|Des_Tp=="TRIBL"|Des_Tp=="AGRE"|Des_Tp=="ND"|Des_Tp=="PAGR" ~ "test1",
+    
+    Des_Tp=="SOTH"|Des_Tp=="FOTH"~ "test2"
+  ))
 
 # Subset out DOMAIN = 1, 2, 3
 PAD_comb1to3 = PAD_comb[PAD_comb$DOMAIN == 'one'|PAD_comb$DOMAIN == 'two'|PAD_comb$DOMAIN == 'three',]
+PAD_comb1to4 = PAD_comb[PAD_comb$DOMAIN == 'one'|PAD_comb$DOMAIN == 'two'|PAD_comb$DOMAIN == 'three'|PAD_comb$DOMAIN == 'four',]
+
 PAD_comb1 = PAD_comb[PAD_comb$DOMAIN == 'one',]
 PAD_comb2 = PAD_comb[PAD_comb$DOMAIN == 'two',]
 PAD_comb3 = PAD_comb[PAD_comb$DOMAIN == 'three',]
+PAD_comb4 = PAD_comb[PAD_comb$DOMAIN == 'four',]
+
+PAD_comb4_test1 = PAD_comb[PAD_comb$DOMAIN2 == 'test1',]
+PAD_comb4_test2 = PAD_comb[PAD_comb$DOMAIN2 == 'test2',]
+
 
 dim(PAD_comb1to3)
+dim(PAD_comb1to4)
 dim(PAD_comb1)
 dim(PAD_comb2)
 dim(PAD_comb3)
+dim(PAD_comb4)
 
 # Remove NA rows
-library(tidyr)
 PAD_comb1to3 <- drop_na(PAD_comb1to3, DOMAIN)
+PAD_comb1to4 <- drop_na(PAD_comb1to4, DOMAIN)
+
 PAD_comb1 <- drop_na(PAD_comb1, DOMAIN)
 PAD_comb2 <- drop_na(PAD_comb2, DOMAIN)
 PAD_comb3 <- drop_na(PAD_comb3, DOMAIN)
+PAD_comb4 <- drop_na(PAD_comb4, DOMAIN)
+PAD_comb4_test1 <- drop_na(PAD_comb4_test1, DOMAIN)
+PAD_comb4_test2 <- drop_na(PAD_comb4_test2, DOMAIN)
 
 dim(PAD_comb1to3)
+dim(PAD_comb1to4)
 dim(PAD_comb1)
 dim(PAD_comb2)
 dim(PAD_comb3)
+dim(PAD_comb4)
 
 # convert shape to geometry
 names(PAD_comb1to3)[which(colnames(PAD_comb1to3)=="Shape")] = "geometry"
 PAD_comb1to3 = st_as_sf(PAD_comb1to3)
 st_geometry(PAD_comb1to3) <- "geometry"
+
+names(PAD_comb1to4)[which(colnames(PAD_comb1to4)=="Shape")] = "geometry"
+PAD_comb1to4 = st_as_sf(PAD_comb1to4)
+st_geometry(PAD_comb1to4) <- "geometry"
 
 names(PAD_comb1)[which(colnames(PAD_comb1)=="Shape")] = "geometry"
 PAD_comb1 = st_as_sf(PAD_comb1)
@@ -2005,55 +2065,98 @@ names(PAD_comb3)[which(colnames(PAD_comb3)=="Shape")] = "geometry"
 PAD_comb3 = st_as_sf(PAD_comb3)
 st_geometry(PAD_comb3) <- "geometry"
 
+names(PAD_comb4)[which(colnames(PAD_comb4)=="Shape")] = "geometry"
+PAD_comb4 = st_as_sf(PAD_comb4)
+st_geometry(PAD_comb4) <- "geometry"
+
+names(PAD_comb4_test1)[which(colnames(PAD_comb4_test1)=="Shape")] = "geometry"
+PAD_comb4_test1 = st_as_sf(PAD_comb4_test1)
+st_geometry(PAD_comb4_test1) <- "geometry"
+
+names(PAD_comb4_test2)[which(colnames(PAD_comb4_test2)=="Shape")] = "geometry"
+PAD_comb4_test2 = st_as_sf(PAD_comb4_test2)
+st_geometry(PAD_comb4_test2) <- "geometry"
+
 
 # Convert geometry from MULTISURFACE to MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb1to3))) # "MULTIPOLYGON" "MULTISURFACE"
+levels(factor(st_geometry_type(PAD_comb1to4))) # "MULTIPOLYGON" "MULTISURFACE"
+
 levels(factor(st_geometry_type(PAD_comb1))) # "MULTIPOLYGON" "MULTISURFACE"
 levels(factor(st_geometry_type(PAD_comb2))) # "MULTIPOLYGON" "MULTISURFACE"
 levels(factor(st_geometry_type(PAD_comb3))) # "MULTIPOLYGON" "MULTISURFACE"
+levels(factor(st_geometry_type(PAD_comb4))) # "MULTIPOLYGON" "MULTISURFACE"
 
 PAD_comb1to3. <- st_cast(PAD_comb1to3, "MULTIPOLYGON")
+PAD_comb1to4. <- st_cast(PAD_comb1to4, "MULTIPOLYGON")
 PAD_comb1. <- st_cast(PAD_comb1, "MULTIPOLYGON")
 PAD_comb2. <- st_cast(PAD_comb2, "MULTIPOLYGON")
 PAD_comb3. <- st_cast(PAD_comb3, "MULTIPOLYGON")
+PAD_comb4. <- st_cast(PAD_comb4, "MULTIPOLYGON")
+PAD_comb4_test1. <- st_cast(PAD_comb4_test1, "MULTIPOLYGON")
+PAD_comb4_test2. <- st_cast(PAD_comb4_test2, "MULTIPOLYGON")
 
 levels(factor(st_geometry_type(PAD_comb1to3.))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb1to4.))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb1.))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb2.))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb3.))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb4.))) # MULTIPOLYGON
 
 # Fix self intersecting geometries
 PAD_comb1to3.. <- st_make_valid(PAD_comb1to3.)
+PAD_comb1to4.. <- st_make_valid(PAD_comb1to4.)
 PAD_comb1.. <- st_make_valid(PAD_comb1.)
 PAD_comb2.. <- st_make_valid(PAD_comb2.)
 PAD_comb3.. <- st_make_valid(PAD_comb3.)
+PAD_comb4.. <- st_make_valid(PAD_comb4.)
+PAD_comb4_test1.. <- st_make_valid(PAD_comb4_test1.)
+PAD_comb4_test2.. <- st_make_valid(PAD_comb4_test2.)
 
 # Check if all geometries are now valid
 all(st_is_valid(PAD_comb1to3..)) 
+all(st_is_valid(PAD_comb1to4..)) 
 all(st_is_valid(PAD_comb1..)) 
 all(st_is_valid(PAD_comb2..)) 
 all(st_is_valid(PAD_comb3..)) 
+all(st_is_valid(PAD_comb4..)) 
+all(st_is_valid(PAD_comb4_test1..)) 
+all(st_is_valid(PAD_comb4_test2..)) 
 
 levels(factor(st_geometry_type(PAD_comb1to3..))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb1to4..))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb1..))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb2..))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb3..))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb4..))) # MULTIPOLYGON
 
 PAD_comb1to3... <- st_cast(PAD_comb1to3.., "MULTIPOLYGON")
+PAD_comb1to4... <- st_cast(PAD_comb1to4.., "MULTIPOLYGON")
 PAD_comb1... <- st_cast(PAD_comb1.., "MULTIPOLYGON")
 PAD_comb2... <- st_cast(PAD_comb2.., "MULTIPOLYGON")
 PAD_comb3... <- st_cast(PAD_comb3.., "MULTIPOLYGON")
+PAD_comb4... <- st_cast(PAD_comb4.., "MULTIPOLYGON")
+PAD_comb4_test1... <- st_cast(PAD_comb4_test1.., "MULTIPOLYGON")
+PAD_comb4_test2... <- st_cast(PAD_comb4_test2.., "MULTIPOLYGON")
 
 levels(factor(st_geometry_type(PAD_comb1to3...))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb1to4...))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb1...))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb2...))) # MULTIPOLYGON
 levels(factor(st_geometry_type(PAD_comb3...))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb4...))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb4_test1...))) # MULTIPOLYGON
+levels(factor(st_geometry_type(PAD_comb4_test2...))) # MULTIPOLYGON
 
 # Check if all geometries are now valid
 all(st_is_valid(PAD_comb1to3...)) 
+all(st_is_valid(PAD_comb1to4...)) 
 all(st_is_valid(PAD_comb1...)) 
 all(st_is_valid(PAD_comb2...)) 
-all(st_is_valid(PAD_comb3...)) 
+all(st_is_valid(PAD_comb3...))
+all(st_is_valid(PAD_comb4...)) 
+all(st_is_valid(PAD_comb4_test1...)) 
+all(st_is_valid(PAD_comb4_test2...)) 
 
 #sf::sf_use_s2(FALSE)
 
@@ -2062,15 +2165,20 @@ all(st_is_valid(PAD_comb3...))
 
 # 
 
+
 # Shave Shapefile? 
 # st_write(PAD_comb1to3., paste0(clark_dir,'Spatial/PAD_US_domains1to3_v2.shp'))
 # st_write(PAD_comb1., paste0(clark_dir,'Spatial/PAD_US_domains1_v2.shp'))
 # st_write(PAD_comb2.., paste0(clark_dir,'Spatial/PAD_US_domains2_v2.shp'))
 # st_write(PAD_comb3., paste0(clark_dir,'Spatial/PAD_US_domains3_v2.shp'))
 st_write(PAD_comb1to3..., paste0(clark_dir,'Spatial/PAD_US_domains1to3_v3.shp')) # ...fix above
+st_write(PAD_comb1to4..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains1to4.shp')) # ...fix above
 st_write(PAD_comb1.., paste0(clark_dir,'Spatial/PAD_US_domains1_v3.shp'))
 st_write(PAD_comb2..., paste0(clark_dir,'Spatial/PAD_US_domains2_v3.shp')) # ...fix above
 st_write(PAD_comb3.., paste0(clark_dir,'Spatial/PAD_US_domains3_v3.shp'))
+st_write(PAD_comb4..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains4.shp'))
+st_write(PAD_comb4_test1..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domain4_test1.shp'))
+st_write(PAD_comb4_test2..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domain4_test2.shp'))
 
 
 ```
@@ -3532,7 +3640,7 @@ all_vals <- na.omit(all_vals)
 
 ```
 
-# Terra Looped
+# Terra Rasterize - BE2
 ```{r}
 
 library(sf)
@@ -3610,6 +3718,74 @@ saveRDS(wrapped_list, paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_
 # 3. Later, load and unwrap the list
 #loaded_wrapped_list <- readRDS(paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_terra_coverage_fraction_Wrapped1to30.rds'))
 #raster_list_restored <- lapply(loaded_wrapped_list, unwrap)
+
+```
+
+# Terra Rasterize - BE3
+```{r}
+
+library(sf)
+library(terra)
+library(exactextractr)
+
+pixsize1 = 110.2  # units = meters (348.4336 m for 30 acre grid)
+
+# 1. Load your spatial data (make sure they share the same Coordinate Reference System)
+#ch_fws5070 = st_transform(ch_fws, CRS("+init=epsg:5070"))
+
+CH_list = unique(data.frame(SPEC_ID = ch_fws$SPEC_ID))
+numspec = length(CH_list$SPEC_ID)
+
+start_time <- Sys.time()
+out_list = list()
+for (i in 1:length(CH_list$SPEC_ID)){
+
+  print(paste0('species ',i,' of ',numspec))
+
+  # 1. Load the shapefile as a SpatVector object
+  p = ch_fws[ch_fws$SPEC_ID == CH_list$SPEC_ID[i],]
+  IDnum = CH_list$SPEC_ID[i]
+
+  # 2. Create a blank template SpatRaster 
+  # This defines the geometry (extent, resolution, and CRS) of the final raster
+  raster_template <- rast(
+    ext(p),     # Set extent to match the shapefile
+    resolution = pixsize1,  # Define pixel size (in the unit of your shapefile's CRS)
+    crs = crs(p) # Match the coordinate reference system
+  )
+  
+  # 3. Convert the shapefile to a raster
+  # 'field' specifies the column name from your shapefile's attributes to map onto pixels
+  r <- rasterize(p, raster_template, field = "SPEC_ID")
+  
+  # 1. Extract values and include cell indices
+  ext_list <- exact_extract(r, p, include_cell = TRUE)
+
+  # ext_list is a list of data frames (one per polygon feature)
+  # Combine them if you have multiple features
+  df_all <- do.call(rbind, ext_list)
+  
+  # Create an ID and coverage fraction Value
+  df_all$coverage_fraction2 = round(df_all$coverage_fraction, digits = 3)
+  df_all$ID_Fraction = IDnum + df_all$coverage_fraction2
+  
+  # If coverage fraction = 0, then change ID_Fraction to zero instead of ID number
+  df_all$ID_Fraction = ifelse(df_all$coverage_fraction2 == 0, 0, df_all$ID_Fraction)
+  
+  # 2. Create a blank raster template identical to your input raster
+  r_coverage <- rast(r)
+  values(r_coverage) <- NA
+  
+  # 3. Assign the coverage_fraction to the corresponding cell numbers
+  # Note: if polygons overlap, you may need to decide how to handle duplicate cells
+  r_coverage[df_all$cell] <- df_all$ID_Fraction
+
+  writeRaster(r_coverage, paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec',i,'.tif'), overwrite = TRUE)
+  rm(r); rm(r_coverage); rm(p); rm(df_all); rm(raster_template)
+  gc()
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 35.69009 mins
 
 ```
 
@@ -9186,6 +9362,139 @@ write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it
 write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_fractionalarea.csv'),row.names=F)
 
 ```
+
+#--
+
+# Overlay BE3-FWS CH 
+```{r}
+
+library(raster)
+library(terra)
+#al_dir = "D:/ArcGIS/Collaborations/2025_Critical_Habitat/Available_Land/"
+
+#loaded_wrapped_list <- readRDS(paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_terra_coverage_fraction_Wrapped_All.rds'))
+#CH_list_r <- lapply(loaded_wrapped_list, unwrap)
+
+#al_stars = readRDS(paste0(al_dir,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp.rds')) # see code below
+
+# Check projection
+#projection(as(al_stars, "Raster"))
+#projection(as(CH_list_r[[1]], "Raster"))
+
+#al_dir2 = "D:/ArcGIS/Collaborations/2026_Critical_Habitat/Available_Land/"
+
+
+spec1 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec5.tif'))
+
+
+# Convert to terra raster (this first part was don't for 2025 by Scott)
+# al_terra1 <- rast(al_stars)
+# al_terra <- project(al_terra1, "epsg:5070")
+# writeRaster(al_terra, paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'), overwrite=TRUE)
+# al_terra = rast(paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'))
+# 
+# # 1. Create a template raster with your desired resolution (e.g., 100x100 units)
+# r_template <- rast(ext(al_terra), resolution = 110.2, crs = crs(al_terra))
+# 
+# # 2. Resample the original raster to the template
+# al_terra2 <- resample(al_terra, r_template, method = "bilinear") # use "near" for categorical data
+
+al_terra2 = rast(paste0(dir_O,'AvailableLand_2025_3acre.tif'))
+
+# Check projections
+
+projection(as(spec1, "Raster"))
+projection(as(al_terra, "Raster"))
+
+
+# Reclassify to make sure all values are either NA or -2000
+rcl1 <- matrix(c(-Inf, 0, -2000), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+al_terra2 <- classify(al_terra2, rcl1, right = FALSE) 
+rcl2 <- data.frame(is = c(0), becomes = c(NA)) # NA if outside Available land
+al_terra2 <- classify(al_terra2, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+
+#rcl3 <- data.frame(is = c(0:2000), becomes = c(NA)) # NA if outside Available land
+rcl3 <- matrix(c( 0,Inf, NA), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+
+
+#-------------------------------------------------------------------------------
+
+numspec = nrow(ch_fws_df)
+
+start_time <- Sys.time()
+for (i in 1:nrow(ch_fws)){
+
+  print(paste0('species ',i,' of ',numspec))
+
+  CH_terra2 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec',i,'.tif'))
+
+  # Flag if different resolutions
+  if (identical(round(res(al_terra2)[1],4), round(res(CH_terra2)[1],4)) != TRUE) {
+  warning("!!Warning!! rasters don't have same resolution!!")
+    }
+  
+  ## ERROR HANDLING (if no overlap between rasters)
+  #al_crop_r = crop(al_terra,ext(CH_terra))#,snap='in') 
+  al_crop_r <- tryCatch({ # ERROR HANDLING 
+    al_crop_r = crop(al_terra2,ext(CH_terra2))
+    }, error = function(e) {
+      al_terra2 })
+  
+   ## ERROR HANDLING (if no overlap between rasters)
+  #CH_r = crop(CH_r,extent(al_r)) 
+  CH_terra2 <- tryCatch({ # ERROR HANDLING 
+    CH_terra2 = crop(CH_terra2,ext(al_terra2)) 
+    }, error = function(e) {
+      CH_terra2 })
+  
+  
+  ## ERROR HANDLING (if no overlap between rasters)
+  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
+  CH_terra2 <- tryCatch({ # ERROR HANDLING 
+    CH_terra2 = crop(CH_terra2,extent(al_crop_r)) 
+    }, error = function(e) {
+      CH_terra2 })
+
+  # Force raster1 to adopt the exact extent coordinates of raster2
+  ext(CH_terra2) <- ext(al_crop_r)
+
+   # change pixel resolution:
+  r_template <- rast(ext(CH_terra2), resolution = 110.2, crs = crs(CH_terra2))
+  CH_terra2 <- resample(CH_terra2, r_template, method = "bilinear")   # Resample the original raster to the template
+
+  #-----------------------------------------------------------------------------
+  # Combine the Rasters
+  ## ERROR HANDLING (if no overlap between rasters & dimensions don't match)
+  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
+  al_CH_r3 <- tryCatch({ # ERROR HANDLING (in case all same value)
+    s <- sds(al_crop_r, CH_terra2)
+    r_sum <- app(s, fun = "sum", na.rm = TRUE)   # Sum across the layers, ignoring NA values if desired
+  
+    # As a data frame
+    df_vals <- values(r_sum, dataframe = TRUE)
+    
+    # Reclassify (convert values 0 to 2000 to NA) 
+    r_class <- classify(r_sum, rcl = rcl3)
+    r_class0 <- classify(r_class, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+  
+    al_CH_r3 = r_class0+2000 # used only for manually doing this one species at a time
+    }, error = function(e) {
+        al_CH_r3 <- raster(nrows=10, ncols=10)
+        al_CH_r3[] <- 0 # Assign NA to all cells
+        al_CH_r3 = raster(al_CH_r3)
+        })
+  #overlay_list[[i]] = al_CH_r3
+  writeRaster(al_CH_r3, paste0(CH_dir2,'Overlays/BE3/FWS_CH/Overlay_FWS_CH_3acre_AL_Fractional_spec',i,'.tif'), overwrite = TRUE)
+  
+  rm(al_CH_r3); rm(CH_terra2); rm(al_crop_r); rm(r_template)
+  gc()
+  }
+
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 29.0638 mins
+
+```
+
 
 #-----------------------------------------------------------------------------
 # STEP 3: Simulations

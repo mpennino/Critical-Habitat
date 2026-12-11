@@ -163,8 +163,10 @@ names(ch_all_df)[which(colnames(ch_all_df)=="area_acres")] = "area_acres_full"
 
 dir_O = "O:/Public/Pennino/Critical_Habitat/2026/"
   
-ch_fws = st_read(paste0(dir_O,'USFWS_species/Critical Habitat/CRITHAB_POLY.shp'))
+#ch_fws = st_read(paste0(dir_O,'USFWS_species/Critical Habitat/CRITHAB_POLY.shp'))
+ch_fws = st_read(paste0(CH_dir2,'Shapefiles/FWS/FWS_crithab_poly_CONUS.shp'))
 ch_fws <- st_transform(ch_fws, CRS("+init=epsg:5070"))
+
 
 dim(ch_fws)
 
@@ -204,7 +206,7 @@ length(unique(ch_test$entity_id))
 ```
 
 
-# Load FWS CH Buff
+# Load FWS CH Buff 2025
 ```{r}
 
 
@@ -581,17 +583,18 @@ range_buff_df$SPEC_ID = seq(1:nrow(range_buff_df))
 
 
 # Clip FWS Shapefiles to CONUS
+* Only need to do this once
 ```{r}
 
 #-------------------------------------------------------------------------------
 # Transform coordinates
-ch_fws. <- st_transform(ch_fws., CRS("+init=epsg:5070"))
-rang1_fws. <- st_transform(range1, CRS("+init=epsg:5070"))
-rang2_fws. <- st_transform(range2, CRS("+init=epsg:5070"))
-#range_buff <- st_transform(range_buff, CRS("+init=epsg:5070"))
-ch_buff_full. <- st_transform(ch_buff_full, CRS("+init=epsg:5070"))
+# ch_fws. <- st_transform(ch_fws., CRS("+init=epsg:5070"))
+# rang1_fws. <- st_transform(range1, CRS("+init=epsg:5070"))
+# rang2_fws. <- st_transform(range2, CRS("+init=epsg:5070"))
+# #range_buff <- st_transform(range_buff, CRS("+init=epsg:5070"))
+# ch_buff_full. <- st_transform(ch_buff_full, CRS("+init=epsg:5070"))
 
-
+ch_fws. = ch_fws
 
 #-------------------------------------------------------------------------------
 # Clip out CONUS species
@@ -606,11 +609,11 @@ dim(range_buff)
 dim(range_buff.)
 
 # Save
-st_write(ch_fws, paste0(CH_dir,'FWS_crithab_all_layers/crithab_poly_CONUS2.shp'))
-st_write(rang1_fws, paste0(CH_dir,'usfws_complete_species_current_range_1_CONUS2.shp'))
-st_write(rang2_fws, paste0(CH_dir,'usfws_complete_species_current_range_2_CONUS2.shp'))
-st_write(range_buff., paste0(CH_dir,'USFWS_species_range_buffered_CONUS2.shp')) 
-st_write(ch_buff_clip, paste0(CH_dir,'FWS_crithab_all_layers/FWS_crithab_buff_CONUS.shp'))
+st_write(ch_fws, paste0(CH_dir2,'Shapefiles/FWS/FWS_crithab_poly_CONUS.shp'))
+st_write(rang1_fws, paste0(CH_dir2,'usfws_complete_species_current_range_1_CONUS2.shp'))
+st_write(rang2_fws, paste0(CH_dir2,'usfws_complete_species_current_range_2_CONUS2.shp'))
+st_write(range_buff., paste0(CH_dir2,'USFWS_species_range_buffered_CONUS2.shp')) 
+st_write(ch_buff_clip, paste0(CH_dir2,'FWS_crithab_all_layers/FWS_crithab_buff_CONUS.shp'))
 
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # library(tigris)
@@ -631,6 +634,17 @@ st_write(ch_buff_clip, paste0(CH_dir,'FWS_crithab_all_layers/FWS_crithab_buff_CO
 # nmfs_clip <- st_intersection(nmfs, states)
 
 ```
+
+# Add buffer (1000 ft = 304.8 m)
+```{r}
+
+ch_fws_buff <- st_buffer(shp_projected, dist = 304.8)
+
+
+  
+  
+```
+
 
 #----
 # Load NMFS CH
@@ -1991,11 +2005,13 @@ PAD_comb <- PAD_comb %>%
       Des_Tp=="RANE"|Des_Tp=="FORE"    ~ "three",
     
     Des_Tp=="ACC"|Des_Tp=="AGRE"|Des_Tp=="REC"|Des_Tp=="MIL"|Des_Tp=="ACC"|
-      Des_Tp=="PROC"|Des_Tp=="FOTH"|Des_Tp=="ND"|Des_Tp=="TRIBL"|Des_Tp=="SP"|
+      Des_Tp=="PROC"|Des_Tp=="FOTH"|Des_Tp=="SP"|
       Des_Tp=="SREC"|Des_Tp=="SHCA"|Des_Tp=="SOTH"|Des_Tp=="LP"|Des_Tp=="LREC"|
       Des_Tp=="LHCA"|Des_Tp=="LOTH"|Des_Tp=="PPRK"|Des_Tp=="PREC"|Des_Tp=="PHCA"|
-      Des_Tp=="PAGR"|Des_Tp=="POTH"|Des_Tp=="RECE"|Des_Tp=="HCAE"|Des_Tp=="OTHE"|
-      Des_Tp=="UNKE"|Des_Tp=="UNK" ~ "four"
+      Des_Tp=="POTH"|Des_Tp=="RECE"|Des_Tp=="HCAE"|Des_Tp=="OTHE"|
+      Des_Tp=="UNKE"|Des_Tp=="HCA" ~ "four"
+    # no longer including as Gap 4:
+    # |Des_Tp=="UNK"|Des_Tp=="ND"|Des_Tp=="TRIBL"|Des_Tp=="PAGR"
   ))
 
 PAD_comb <- PAD_comb %>%
@@ -2158,6 +2174,8 @@ all(st_is_valid(PAD_comb4...))
 all(st_is_valid(PAD_comb4_test1...)) 
 all(st_is_valid(PAD_comb4_test2...)) 
 
+nrow(PAD_comb1to4...)
+
 #sf::sf_use_s2(FALSE)
 
 # Dissolve in case overlapping boundaries
@@ -2172,16 +2190,91 @@ all(st_is_valid(PAD_comb4_test2...))
 # st_write(PAD_comb2.., paste0(clark_dir,'Spatial/PAD_US_domains2_v2.shp'))
 # st_write(PAD_comb3., paste0(clark_dir,'Spatial/PAD_US_domains3_v2.shp'))
 st_write(PAD_comb1to3..., paste0(clark_dir,'Spatial/PAD_US_domains1to3_v3.shp')) # ...fix above
-st_write(PAD_comb1to4..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains1to4.shp')) # ...fix above
+st_write(PAD_comb1to4..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains1to4_v2.shp')) # ...fix above
 st_write(PAD_comb1.., paste0(clark_dir,'Spatial/PAD_US_domains1_v3.shp'))
 st_write(PAD_comb2..., paste0(clark_dir,'Spatial/PAD_US_domains2_v3.shp')) # ...fix above
 st_write(PAD_comb3.., paste0(clark_dir,'Spatial/PAD_US_domains3_v3.shp'))
-st_write(PAD_comb4..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains4.shp'))
+st_write(PAD_comb4..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains4_v2.shp'))
 st_write(PAD_comb4_test1..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domain4_test1.shp'))
 st_write(PAD_comb4_test2..., paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domain4_test2.shp'))
 
 
 ```
+
+# Checking PAD Attributes
+```{r}
+library(tidyr)
+library(dplyr)
+library(sf)
+dir_O = "O:/Public/Pennino/Critical_Habitat/2026/"
+dir_d = "D:/ArcGIS/Collaborations/2026_Critical_Habitat/"
+
+test1 = st_read(paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domain4_test1.shp'))
+test2 = st_read(paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domain4_test2.shp'))
+gap4 = st_read(paste0(dir_d,'PADUS4/Shapefiles/PAD_US_domains4_v2.shp'))
+
+levels(factor(test1$Des_Tp))
+levels(factor(test2$Des_Tp))
+
+AGRE = test1[test1$Des_Tp == 'AGRE',]
+ND = test1[test1$Des_Tp == 'ND',]
+PAGR = test1[test1$Des_Tp == 'PAGR',]
+TRIBL = test1[test1$Des_Tp == 'TRIBL',]
+UNK = test1[test1$Des_Tp == 'UNK',]
+FOTH = test2[test2$Des_Tp == 'FOTH',]
+SOTH = test2[test2$Des_Tp == 'SOTH',]
+
+PROC = gap4[gap4$Des_Tp == 'PROC',]
+
+
+#levels(factor(AGRE$Unit_Nm)) # too many
+#levels(factor(AGRE$Loc_Nm)) # too many
+#levels(factor(AGRE$Loc_Own)) # too many
+#levels(factor(AGRE$Loc_Mng)) # too many
+#levels(factor(AGRE$Mang_Nm)) # Easement
+#levels(factor(AGRE$Mng_Typ)) # Easement
+#levels(factor(AGRE$Own_Typ)) # Easement
+
+levels(factor(AGRE$Categry)) # Easement
+levels(factor(ND$Categry)) # "Designation" "Fee"         "Other"
+levels(factor(PAGR$Categry)) # "Designation" "Fee"         "Other" 
+levels(factor(TRIBL$Categry)) # "Designation"  "Fee"          "Proclamation"
+levels(factor(UNK$Categry)) # "Designation" "Fee"         "Other"       "Unknown" 
+levels(factor(FOTH$Categry)) # "Designation" "Fee"         "Other"
+levels(factor(SOTH$Categry)) # "Designation" "Fee"         "Other"
+levels(factor(PROC$Categry)) # "Designation" "Fee"         "Other"
+
+
+
+levels(factor(AGRE$Own_Nam)) # "CITY" "CNTY" "JNT"  "NGO"  "OTHF" "OTHS" "PVT"  "REG"  "TRIB" "UNK"  "UNKL"
+levels(factor(ND$Own_Nam)) # "CITY" "CNTY" "NGO"  "OTHS" "PVT"  "SDC"  "UNK"  
+levels(factor(PAGR$Own_Nam)) # "CITY" "CNTY" "JNT"  "NGO"  "PVT"  "SDC"  "UNK"  
+levels(factor(TRIBL$Own_Nam)) # "DESG" "SDNR" "TRIB" "UNK"  
+levels(factor(UNK$Own_Nam)) # "CITY" "CNTY" "DOD"  "JNT"  "NGO"  "OTHF" "OTHS" "PVT"  "REG"  "RWD"  "SDC"  "SDNR" "SDOL" "SFW"  "SPR"  "TRIB" "UNK"  "UNKL" "USFS" 
+levels(factor(FOTH$Own_Nam)) # "BLM"   "DESG"  "DOD"   "FWS"   "JNT"   "OTHF"  "OTHS"  "PVT"   "SDC"   "SDOL"  "SPR"   "UNK"   "USACE" "USBR"  
+levels(factor(SOTH$Own_Nam)) # "BLM"   "CITY"  "CNTY"  "DOD"   "FWS"   "JNT"   "NGO"   "NPS"   "OTHF"  "OTHS"  "PVT"   "REG"   "RWD"   "SDC"   "SDNR"  "SDOL"  "SFW"   "SLB"   "SPR "TRIB"  "UNK"   "USACE" "USFS"  "VI" 
+levels(factor(PROC$Own_Nam)) # "BLM"   "CITY"  "CNTY"  "DOD"   "FWS"   "JNT"   "NGO"   "NPS"   "OTHF"  "OTHS"  "PVT"   "REG"   "RWD"   "SDC"   "SDNR"  "SDOL"  "SFW"   "SLB"   "SPR "TRIB"  "UNK"   "USACE" "USFS"  "VI" 
+
+
+paste(levels(factor(AGRE$Loc_Ds)), collapse = "; ") # "ACEP-ALE; AGE; AGRE; City Agriculture; Conservation Easement; County Agriculture; FARM; FRPP; Open Space - Farm; RCPP-ALE"
+
+paste(levels(factor(ND$Loc_Ds)), collapse = "; ") # Home Owners Association; ND; Not Designated; Private Fair/Rodeo Grounds; Private Park; Privately-owned natural area; Proposed Reservoir; School Land; State Museum Estate
+
+paste(levels(factor(PAGR$Loc_Ds)), collapse = "; ") # "AGE; Agriculture; Forest Management; Garden; Open Space - Farm; PAGR; Pastures and Trails"
+
+paste(levels(factor(TRIBL$Loc_Ds)), collapse = "; ") # "Alaska Native Allotment, Application; Alaska Native Selection; D0; D2; D3; D4; D5; D6; D8; Data not available; E1; Environmental System; F1; HCA; Indian Reserve Classification Area; Native Allotment; Native American Land; Native American Reservation; TL; Tribal Holding; Tribal Lands; Tribal Wildlife Reserve"
+
+paste(levels(factor(UNK$Loc_Ds)), collapse = "; ") # "1301; 1490; 3110; AGRE; Conservation Easement; Conservation Program Land; Data not available; Data Not Available; Deed Restricted; Dog Hunting Area; Environmental System; Forestry; Greentree; Handicap Area; HCA; Historic Preservation; Municipal Easement; NAT; National Park Easement; National Wildlife Refuge; National Wildlife Refuge (NWR); NM; Not Available; NRA; NS; NWR; Open Space - Forest; Open Space - Other; OTH; Other Designation; PRIVATE; Private Inholding; Project Agreement; Protective Management Area - Land, Lake or River; Public Access Easement; REC; Recreation or Education; Restricted Area; RNA; SDA; Still Hunting Area; UNK; Unknown; Waterfowl; WMA; WSA"
+
+paste(levels(factor(FOTH$Loc_Ds)), collapse = "; ") # "Administration Site; Alaska State Selection; AS; Bureau of Reclamation (BOR); Bureau of Reclamation Land; Cercla Site; Data Not Available; Designated State Natural Area; EDU - Educational Land; Federal Lands and Waters; Federal Oil and Gas Lease Unit; Federal Open Space; Federal Other or Unknown; Fee; FL; FL - Federal Land; FOTH; FR; FTC; Hazardous Area - Restricted Use; Hunting/Sportman's Club; KNOWN GEOTHERMAL RESOURCE AREA; Lighthouse Reserve; National Fish Hatchery; NFH; NM; OTH; OTH - Other Land; OTHER; Other Bureau of Reclamation Land; Other Designation; Other NPS Protected Area; PROCLAMATION BOUNDARY; Protection Of Public Interest; Sands Sikes Act; UNK; Unknown"
+
+paste(levels(factor(SOTH$Loc_Ds)), collapse = "; ") # 101; 3104; 3110; 3112; 3301; 3303; 3306; 3951; Administration; Agriculture; Aviation Facility; Boat, Ramp, Dock or Marina; Bosque Urbano - Corredor Ecológico; Coastal Island; College Sports Complex; Colorado Department of Transportation; Colorado Division of Wildlife - General; Colorado Parks and Wildlife - General; Common School Lands; Conservation Area; Conservation Easement; Data not available; DCR Holding; DCR Land Holding; Department of Defense (DOD); Dept. Of Admin.; Dept. Of Correct.; Dept. Of Education; Dept. Of H. & W.; Dept. Of Labor; Dept. Of Law Enfor; Dept. Of Military; Dept. Of Transpor.; Designated State Natural Area; DGIF Holding; DGIF Land Holding; DOC fee-simple; DRNA - Designación en proceso; Easement; Eastlake Nursery; Education Center; EDUCATIONAL; Environmental Education Center; Environmental System; Farm Park; Fee; Fee Simple; Fee Title; Fire Facility; Fish Hatchery; Fish Propagation with Visitor Center; Fishing Access; Fishing Access (Lease or Easement); Flowage; Former Fish Hatchery; Freshwater Fisheries Science Center; Game Farm; Gravel Pit; Greenbelt; Greenway; Handicap Area; Hatchery; Historic Interpretive Center; Hunter Education Center; Hunting Access (Lease or Easement); Island; ISLAND; Island / Marshland; Jardín Botánico - Corredor Ecológico; Joint Resolution; Lighthouse; Local; Marshland; Memorial; Military Reservation; Mis-State Of Idaho; Miscellaneous State Lands; Multi-Function; Museum; National Monument; National Park Easement; Natural Area / Swamp / Wetlands; Nature Preserve; NON TRUST; NORTH ISLAND LIGHTHOUSE; Not Available; Nursery; ODOT Land; Open Space - Other; OTH; Other; Other Designation; Other KDFWR Lands; Other State; Other State Land; Other State Managed Area; Other University Land; Outstanding National Resource Water; Outstanding State Resource Water; PAWLEYS ISLAND; Public Boat Launch; Recreation or Education; Research Area; Research Center / Fish Hatchery; Resource Management; Rest Area; Safety Rest Area; Scen ... 
+
+paste(levels(factor(PROC$Loc_Ds)), collapse = "; ") # 
+
+
+```
+
 
 # Dissolve
 *!!! Takes too long, so doing with ArcPro
@@ -2375,6 +2468,459 @@ end_time <- Sys.time(); end_time - start_time
 
 ```
 
+#--------------------------------------------------------------------------------
+# AL Area
+```{r}
+library(terra)
+AL110 <- terra::rast("AvailableLand_2025_3acre_112526.tif")
+ 
+AL110_pixels <- freq(al_terra2)
+ 
+#freq() gives you a pixel count. Then you just have to multiply by 0.1102^2 to get to km2
+
+AL110_pixels*3.0009 #(because rounded to 110.2 m pixes)
+# 190631860 acres
+
+
+```
+
+# AL & CH Values
+```{r}
+
+# BE3 AL
+AL110 = rast(paste0(dir_O,'AvailableLand_2025_3acre_112526.tif'))
+r_template <- rast(ext(AL110), resolution = 110.2, crs = crs(al_terra))
+al_terra3 <- resample(AL110, r_template, method = "bilinear") # use "near" for categorical data
+rcl1 <- matrix(c(-Inf, Inf, -2000), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+al_terra3 <- classify(al_terra3, rcl1, right = FALSE) 
+rcl2 <- data.frame(is = c(0), becomes = c(NA)) # NA if outside Available land
+al_terra3 <- classify(al_terra3, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+
+test <- resample(test, r_template, method = "bilinear") # use "near" for categorical data
+test[!is.na(test)] <- -2000
+
+
+# BE2 AL
+al_terra = rast(paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'))
+r_template <- rast(ext(al_terra), resolution = 110.2, crs = crs(al_terra))
+al_terra2 <- resample(al_terra, r_template, method = "bilinear") # use "near" for categorical data
+rcl1 <- matrix(c(-Inf, 0, -2000), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+al_terra2 <- classify(al_terra2, rcl1, right = FALSE) 
+rcl2 <- data.frame(is = c(0), becomes = c(NA)) # NA if outside Available land
+al_terra2 <- classify(al_terra2, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+
+
+
+
+
+spec1 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec1.tif'))
+spec5 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec5.tif'))
+spec20 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec20.tif'))
+
+
+al_vals3 <- values(al_terra3) 
+al_vals2 <- values(al_terra2) 
+
+ch1_vals <- values(spec1) 
+ch5_vals <- values(spec5) 
+ch20_vals <- values(spec20) 
+
+test = na.omit(test) # remove NAs
+test = test[test !=0] # remove zeros
+al_vals3 = na.omit(al_vals3) # remove NAs
+al_vals3 = al_vals[al_vals3 !=0] # remove zeros
+al_vals2 = na.omit(al_vals2) # remove NAs
+al_vals2 = al_vals2[al_vals2 !=0] # remove zeros
+ch1_vals = na.omit(ch1_vals) # remove NAs
+ch1_vals = ch1_vals[ch1_vals !=0] # remove zeros
+ch5_vals = na.omit(ch5_vals) # remove NAs
+ch5_vals = ch5_vals[ch5_vals !=0] # remove zeros
+ch20_vals = na.omit(ch20_vals) # remove NAs
+ch20_vals = ch20_vals[ch20_vals !=0] # remove zeros
+
+test[1:10]
+al_vals3[1:10]
+al_vals2[1:10]
+
+ch1_vals[1:10]
+ch5_vals[1:10]
+ch20_vals[1:10]
+
+```
+
+
+
+# BE3 Code: FWS no buff
+# BE3 Rasterize w/ terra
+```{r}
+
+library(sf)
+library(terra)
+library(exactextractr)
+
+pixsize1 = 110.2  # units = meters (348.4336 m for 30 acre grid)
+
+# 1. Load your spatial data (make sure they share the same Coordinate Reference System)
+#ch_fws5070 = st_transform(ch_fws, CRS("+init=epsg:5070"))
+
+CH_list = unique(data.frame(SPEC_ID = ch_fws$SPEC_ID))
+numspec = length(CH_list$SPEC_ID)
+
+start_time <- Sys.time()
+out_list = list()
+for (i in 1:length(CH_list$SPEC_ID)){
+
+  print(paste0('species ',i,' of ',numspec))
+
+  # 1. Load the shapefile as a SpatVector object
+  p = ch_fws[ch_fws$SPEC_ID == CH_list$SPEC_ID[i],]
+  IDnum = CH_list$SPEC_ID[i]
+
+  # 2. Create a blank template SpatRaster 
+  # This defines the geometry (extent, resolution, and CRS) of the final raster
+  raster_template1 <- rast(
+    ext(p),     # Set extent to match the shapefile
+    resolution = pixsize1,  # Define pixel size (in the unit of your shapefile's CRS)
+    crs = crs(p) # Match the coordinate reference system
+  )
+  
+  raster_template <- project(raster_template1, "EPSG:5070", res = 110.2, method = "bilinear")
+  
+  # 3. Convert the shapefile to a raster
+  # 'field' specifies the column name from your shapefile's attributes to map onto pixels
+  r <- rasterize(p, raster_template, field = "SPEC_ID")
+  
+  # 1. Extract values and include cell indices
+  ext_list <- exact_extract(r, p, include_cell = TRUE)
+
+  # ext_list is a list of data frames (one per polygon feature)
+  # Combine them if you have multiple features
+  df_all <- do.call(rbind, ext_list)
+  
+  # Create an ID and coverage fraction Value
+  df_all$coverage_fraction2 = round(df_all$coverage_fraction, digits = 3)
+  df_all$ID_Fraction = IDnum + df_all$coverage_fraction2
+  
+  # If coverage fraction = 0, then change ID_Fraction to zero instead of ID number
+  df_all$ID_Fraction = ifelse(df_all$coverage_fraction2 == 0, 0, df_all$ID_Fraction)
+  
+  # 2. Create a blank raster template identical to your input raster
+  r_coverage <- rast(r)
+  values(r_coverage) <- NA
+  
+  # 3. Assign the coverage_fraction to the corresponding cell numbers
+  # Note: if polygons overlap, you may need to decide how to handle duplicate cells
+  r_coverage[df_all$cell] <- df_all$ID_Fraction
+
+  writeRaster(r_coverage, paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec',i,'.tif'), overwrite = TRUE)
+  rm(r); rm(r_coverage); rm(p); rm(df_all); rm(raster_template)
+  gc()
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 18.68763 mins
+
+```
+
+# BE3 Overlay FWS CH 
+```{r}
+
+library(raster)
+library(terra)
+#al_dir = "D:/ArcGIS/Collaborations/2025_Critical_Habitat/Available_Land/"
+
+#loaded_wrapped_list <- readRDS(paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_terra_coverage_fraction_Wrapped_All.rds'))
+#CH_list_r <- lapply(loaded_wrapped_list, unwrap)
+
+#al_stars = readRDS(paste0(al_dir,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp.rds')) # see code below
+
+# Check projection
+#projection(as(al_stars, "Raster"))
+#projection(as(CH_list_r[[1]], "Raster"))
+
+#al_dir2 = "D:/ArcGIS/Collaborations/2026_Critical_Habitat/Available_Land/"
+
+
+spec1 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec5.tif'))
+
+
+# Convert to terra raster (this first part was don't for 2025 by Scott)
+# al_terra1 <- rast(al_stars)
+# al_terra <- project(al_terra1, "epsg:5070")
+# writeRaster(al_terra, paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'), overwrite=TRUE)
+# al_terra = rast(paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'))
+# 
+# # 1. Create a template raster with your desired resolution (e.g., 100x100 units)
+# r_template <- rast(ext(al_terra), resolution = 110.2, crs = crs(al_terra))
+# 
+# # 2. Resample the original raster to the template
+# al_terra2 <- resample(al_terra, r_template, method = "bilinear") # use "near" for categorical data
+
+al_terra2 = rast(paste0(dir_O,'AvailableLand_2025_3acre_112526.tif'))
+
+#raster_template <- project(raster_template1, "EPSG:5070", res = 110.2, method = "bilinear")
+
+# Check projections
+
+projection(as(spec1, "Raster"))
+projection(as(al_terra2, "Raster"))
+
+
+# Reclassify to make sure all values are either NA or -2000 (original code isn't working)
+# rcl1 <- matrix(c(-Inf, 0, -2000), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+# al_terra2 <- classify(al_terra2, rcl1, right = FALSE) 
+rcl2 <- data.frame(is = c(0), becomes = c(NA)) # NA if outside Available land
+# al_terra2 <- classify(al_terra2, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+#r_template <- rast(ext(al_terra2), resolution = 110.2, crs = crs(al_terra2))
+#al_terra2 <- resample(al_terra2, r_template, method = "bilinear") # use "near" for categorical data
+al_terra2[!is.na(al_terra2)] <- -2000
+res(al_terra2)
+# al_vals <- values(al_terra2)
+# al_vals = na.omit(al_vals) # remove NAs
+# al_vals = al_vals[al_vals !=0] # remove zeros
+# al_vals[1:10]
+# summary(al_vals)
+
+#rcl3 <- data.frame(is = c(0:2000), becomes = c(NA)) # NA if outside Available land
+rcl3 <- matrix(c( 0,Inf, NA), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
+
+
+#-------------------------------------------------------------------------------
+
+numspec = nrow(ch_fws)
+
+start_time <- Sys.time()
+for (i in 1:nrow(ch_fws)){
+
+  print(paste0('species ',i,' of ',numspec))
+
+  CH_terra2 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec',i,'.tif'))
+
+ 
+  ## ERROR HANDLING (if no overlap between rasters)
+  #al_crop_r = crop(al_terra,ext(CH_terra))#,snap='in') 
+  al_crop_r <- tryCatch({ # ERROR HANDLING 
+    al_crop_r = crop(al_terra2,ext(CH_terra2))
+    }, error = function(e) {
+      al_terra2 })
+  
+   ## ERROR HANDLING (if no overlap between rasters)
+  #CH_r = crop(CH_r,extent(al_r)) 
+  CH_terra2 <- tryCatch({ # ERROR HANDLING 
+    CH_terra2 = crop(CH_terra2,ext(al_terra2)) 
+    }, error = function(e) {
+      CH_terra2 })
+  
+  
+  ## ERROR HANDLING (if no overlap between rasters)
+  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
+  CH_terra2 <- tryCatch({ # ERROR HANDLING 
+    CH_terra2 = crop(CH_terra2,extent(al_crop_r)) 
+    }, error = function(e) {
+      CH_terra2 })
+
+  # Force raster1 to adopt the exact extent coordinates of raster2
+  ext(CH_terra2) <- ext(al_crop_r)
+
+   # change pixel resolution:
+  r_template <- rast(ext(CH_terra2), resolution = 110.2, crs = crs(CH_terra2))
+  CH_terra2 <- resample(CH_terra2, r_template, method = "bilinear")   # Resample the original raster to the template
+
+   # Flag if different resolutions
+  if (identical(round(res(al_crop_r)[1],4), round(res(CH_terra2)[1],4)) != TRUE) {
+  warning("!!Warning!! rasters don't have same resolution!!")
+    }
+  
+  #-----------------------------------------------------------------------------
+  # Combine the Rasters
+  ## ERROR HANDLING (if no overlap between rasters & dimensions don't match)
+  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
+  al_CH_r3 <- tryCatch({ # ERROR HANDLING (in case all same value)
+    s <- sds(al_crop_r, CH_terra2)
+    r_sum <- app(s, fun = "sum", na.rm = TRUE)   # Sum across the layers, ignoring NA values if desired
+  
+    # As a data frame
+    df_vals <- values(r_sum, dataframe = TRUE)
+    
+    # Reclassify (convert values 0 to 2000 to NA) 
+    r_class <- classify(r_sum, rcl = rcl3)
+    r_class0 <- classify(r_class, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
+  
+    al_CH_r3 = r_class0+2000 # used only for manually doing this one species at a time
+    }, error = function(e) {
+        al_CH_r3 <- raster(nrows=10, ncols=10)
+        al_CH_r3[] <- 0 # Assign NA to all cells
+        al_CH_r3 = raster(al_CH_r3)
+        })
+  #overlay_list[[i]] = al_CH_r3
+  writeRaster(al_CH_r3, paste0(CH_dir2,'Overlays/BE3/FWS_CH/Overlay_FWS_CH_3acre_AL_Fractional_spec',i,'.tif'), overwrite = TRUE)
+  
+  rm(al_CH_r3); rm(CH_terra2); rm(al_crop_r); rm(r_template)
+  gc()
+  }
+
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 1.549804 hours
+
+```
+
+
+# BE3 Sim Fract - 3.46 million
+* 3460000 acres/3.0009 = 1152987 pixels
+* 190631860 acres of available land total/ 3.0009 acre pixels = 63524896 pixels
+```{r}
+
+library(parallel)
+library(doParallel)
+library(foreach)
+
+# Create Table representing number of pixels/ag plots in each of the 3 categories:
+# 1. Species land not overlapping with Available land
+# 2. Available land not overlapping with species land
+# 3. Species land overlapping with available land
+
+sampsize = 1152987 # Randomly sample this many 3 acre pixels = 3.764 mill / 3
+iterations = 500
+AL_pixels = 63524896 # total available land as 3 acre pixels (see notes above)
+
+num_files <- length(list.files(paste0(CH_dir2,'Overlays/BE3/FWS_CH')))
+num_files
+
+#-------------------------------------------------------------------------------
+# Create list of raster values (stored as vector) for AL & CH overlays
+
+# Create list of raster value dataframes 
+start_time <- Sys.time()
+values_list = list()
+for(i in 1:num_files){
+  print(paste0('species ',i,' of ',num_files))
+  temp_ =
+    terra::rast(paste0(CH_dir2,'Overlays/BE3/FWS_CH/Overlay_FWS_CH_3acre_AL_Fractional_spec',i,'.tif'))
+  temp <- tryCatch({ # ERROR HANDLING (in case all same value)
+    values(temp_) # values(r_class, dataframe = TRUE)
+    }, error = function(e) {
+      NA })
+  #names(temp)[1] = "value"
+  temp = na.omit(temp) # remove NAs
+  temp = temp[temp !=0] # remove zeros
+
+  values_list[[i]] = temp
+  rm(temp_); rm(temp); gc()
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 15.40945 mins
+
+gc()
+
+
+# Extract list of lists into single list
+#values_list_all1 <- unlist(values_list_all_, recursive = FALSE)
+#rm(values_list_all_)
+
+# Remove species with no values
+values_list_all <- values_list[lengths(values_list) > 0]
+length(values_list_all) # 435
+#-------------------------------------------------------------------------------
+
+# Extract the SPEC_ID from from the most common value within first 300 values
+ID_LIST1 <- data.frame(value = sapply(values_list_all, `[`, 1:300))
+ID_LIST2 <- as.data.frame(t(ID_LIST1))
+#ID_LIST2$mean = rowMeans(ID_LIST2,na.rm=T)
+#ID_LIST2$median = apply(ID_LIST2, 1, median, na.rm = TRUE)
+
+# If the right sight of decimal is zero then should subtract 1 from value (b/c this means it is the SPEC_ID + 1 - CH was fully within that pixel)
+ID_LIST3 <- ID_LIST2 %>%
+  mutate(across(where(is.numeric), ~ ifelse(.x %% 1 == 0, .x - 1, .x)))
+ID_LIST3$median = apply(ID_LIST3, 1, median, na.rm = TRUE)
+ID_LIST3$median_trunc = trunc(ID_LIST3$median)
+ID_LIST3$SPEC_ID = ID_LIST3$median_trunc
+ID_LIST4 = ID_LIST3[order(ID_LIST3$SPEC_ID), ]
+ID_LIST = subset(ID_LIST4,select=c(SPEC_ID))
+nrow(ID_LIST) # 435
+#-------------------------------------------------------------------------------
+# Extract number of pixels with availabl land per species
+overlaypixels = ID_LIST
+overlaypixels$n_SPEC_yes_AL = NA
+for(i in 1: length(values_list_all)){
+  temp = values_list_all[[i]]
+  n_SPEC = sum(temp >0)
+  overlaypixels[i,'n_SPEC_yes_AL'] = n_SPEC
+}
+overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3 # * 3 acres per pixel
+
+#-------------------------------------------------------------------------------
+# Create DF with empty columns using a loop for each ID
+tableoverlay_num = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_num[[new_col_name]] <- NA 
+}
+
+tableoverlay_area = ID_LIST
+for (i in 1:iterations) {
+  new_col_name <- paste0("samp_", i) # Create unique column names
+  tableoverlay_area[[new_col_name]] <- NA 
+}
+nrow(tableoverlay_num) # 204
+
+# The simulation loop ----------------------------------------------------------
+start_time <- Sys.time()
+for(i in 1:length(values_list_all)){
+  print(paste0('SPEC ',i,' of ',length(values_list_all)))
+
+  samp = values_list_all[[i]] # extract species overlay values
+  id_num = trunc(median(samp)) # get median value (which should be SPEC_ID unless lots of pixels with full coverage)
+  #test = data.frame(value = samp)
+  samp2 = samp[samp >= (id_num-1)]   # remove any values less than SPEC_ID-1 number
+  #test2 = data.frame(value = samp2)
+  samp3 = ifelse(samp2 %% 1 ==0,samp2-1,samp2) # if zero on right of decimal means 100% coverage so SPEC_ID is one less
+  #test3 = data.frame(value = samp3)
+  id_num2 = trunc(median(samp3)) # should give the true SPEC_ID
+  samp4 = samp3[samp3 >= (id_num2)]   # remove any values less than SPEC_ID number (due to issues with overlay - small %)
+  #test4 = data.frame(value = samp4)
+
+  #------------------------------------------------------------------------------
+  # remove the species ID number
+  samp5 = samp4 %% 1
+  #test5 = data.frame(value = samp5)
+
+  # Zeros actually mean 100% coverage and need to be converted to 1s
+  samp6 = ifelse(samp5==0,1,samp5) # if zero on right of decimal means 100% coverage so SPEC_ID is one less
+
+  # Add rows for available land pixels
+  temp_pix = AL_pixels - length(samp6)
+  al_vec <- rep(0, temp_pix)
+  samp7 = c(samp6,al_vec)
+  
+  DF_num = tableoverlay_num[i,]
+  DF_area = tableoverlay_area[i,]
+
+  for(j in 1:iterations){
+    #print(paste0('SPEC ',i,' iteration ',j))
+  
+    # Random Sampling
+    random_sample <- sample(samp7, size = sampsize,replace=F)
+       
+    # Counts number of 30 acre pixel cells randomly sampled 
+    n_SPEC_yes_AL = sum(random_sample >0)
+    area_impact_yes_AL = sum(random_sample)*3 # times 3 acres per pixel
+    DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
+    DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
+  }
+  tableoverlay_num[i,] = DF_num
+  tableoverlay_area[i,] = DF_area
+}
+end_time <- Sys.time(); end_time - start_time
+# Time difference of 25.1884 mins
+
+
+#-------------------------------------------------------------------------------
+
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/Paper/Overlay_Pixel_Area_FWS_CH_3acre_3.764mill_chg_All_AL.csv'),row.names=F)
+write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/Paper/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_All_AL_num.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/Paper/Sim_tabular_FWS_CH_3acre_500it_3.764mill_chg_All_AL_area.csv'),row.names=F)
+
+
+```
 
 #--------------------------------------------------------------------------------
 
@@ -3721,73 +4267,6 @@ saveRDS(wrapped_list, paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_
 
 ```
 
-# Terra Rasterize - BE3
-```{r}
-
-library(sf)
-library(terra)
-library(exactextractr)
-
-pixsize1 = 110.2  # units = meters (348.4336 m for 30 acre grid)
-
-# 1. Load your spatial data (make sure they share the same Coordinate Reference System)
-#ch_fws5070 = st_transform(ch_fws, CRS("+init=epsg:5070"))
-
-CH_list = unique(data.frame(SPEC_ID = ch_fws$SPEC_ID))
-numspec = length(CH_list$SPEC_ID)
-
-start_time <- Sys.time()
-out_list = list()
-for (i in 1:length(CH_list$SPEC_ID)){
-
-  print(paste0('species ',i,' of ',numspec))
-
-  # 1. Load the shapefile as a SpatVector object
-  p = ch_fws[ch_fws$SPEC_ID == CH_list$SPEC_ID[i],]
-  IDnum = CH_list$SPEC_ID[i]
-
-  # 2. Create a blank template SpatRaster 
-  # This defines the geometry (extent, resolution, and CRS) of the final raster
-  raster_template <- rast(
-    ext(p),     # Set extent to match the shapefile
-    resolution = pixsize1,  # Define pixel size (in the unit of your shapefile's CRS)
-    crs = crs(p) # Match the coordinate reference system
-  )
-  
-  # 3. Convert the shapefile to a raster
-  # 'field' specifies the column name from your shapefile's attributes to map onto pixels
-  r <- rasterize(p, raster_template, field = "SPEC_ID")
-  
-  # 1. Extract values and include cell indices
-  ext_list <- exact_extract(r, p, include_cell = TRUE)
-
-  # ext_list is a list of data frames (one per polygon feature)
-  # Combine them if you have multiple features
-  df_all <- do.call(rbind, ext_list)
-  
-  # Create an ID and coverage fraction Value
-  df_all$coverage_fraction2 = round(df_all$coverage_fraction, digits = 3)
-  df_all$ID_Fraction = IDnum + df_all$coverage_fraction2
-  
-  # If coverage fraction = 0, then change ID_Fraction to zero instead of ID number
-  df_all$ID_Fraction = ifelse(df_all$coverage_fraction2 == 0, 0, df_all$ID_Fraction)
-  
-  # 2. Create a blank raster template identical to your input raster
-  r_coverage <- rast(r)
-  values(r_coverage) <- NA
-  
-  # 3. Assign the coverage_fraction to the corresponding cell numbers
-  # Note: if polygons overlap, you may need to decide how to handle duplicate cells
-  r_coverage[df_all$cell] <- df_all$ID_Fraction
-
-  writeRaster(r_coverage, paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec',i,'.tif'), overwrite = TRUE)
-  rm(r); rm(r_coverage); rm(p); rm(df_all); rm(raster_template)
-  gc()
-}
-end_time <- Sys.time(); end_time - start_time
-# Time difference of 35.69009 mins
-
-```
 
 #-----------------------------------------------------------------------------
 # STEP 2: Overaly
@@ -9364,136 +9843,6 @@ write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it
 ```
 
 #--
-
-# Overlay BE3-FWS CH 
-```{r}
-
-library(raster)
-library(terra)
-#al_dir = "D:/ArcGIS/Collaborations/2025_Critical_Habitat/Available_Land/"
-
-#loaded_wrapped_list <- readRDS(paste0(CH_dir2,'Rasters/Rasters_FWS_CH_3acrePixel_crs5070_terra_coverage_fraction_Wrapped_All.rds'))
-#CH_list_r <- lapply(loaded_wrapped_list, unwrap)
-
-#al_stars = readRDS(paste0(al_dir,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp.rds')) # see code below
-
-# Check projection
-#projection(as(al_stars, "Raster"))
-#projection(as(CH_list_r[[1]], "Raster"))
-
-#al_dir2 = "D:/ArcGIS/Collaborations/2026_Critical_Habitat/Available_Land/"
-
-
-spec1 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec5.tif'))
-
-
-# Convert to terra raster (this first part was don't for 2025 by Scott)
-# al_terra1 <- rast(al_stars)
-# al_terra <- project(al_terra1, "epsg:5070")
-# writeRaster(al_terra, paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'), overwrite=TRUE)
-# al_terra = rast(paste0(al_dir2,'AvailableLand23_raster_3acre_Pixels_over15acrePatches_simp_crs5070.tif'))
-# 
-# # 1. Create a template raster with your desired resolution (e.g., 100x100 units)
-# r_template <- rast(ext(al_terra), resolution = 110.2, crs = crs(al_terra))
-# 
-# # 2. Resample the original raster to the template
-# al_terra2 <- resample(al_terra, r_template, method = "bilinear") # use "near" for categorical data
-
-al_terra2 = rast(paste0(dir_O,'AvailableLand_2025_3acre.tif'))
-
-# Check projections
-
-projection(as(spec1, "Raster"))
-projection(as(al_terra, "Raster"))
-
-
-# Reclassify to make sure all values are either NA or -2000
-rcl1 <- matrix(c(-Inf, 0, -2000), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
-al_terra2 <- classify(al_terra2, rcl1, right = FALSE) 
-rcl2 <- data.frame(is = c(0), becomes = c(NA)) # NA if outside Available land
-al_terra2 <- classify(al_terra2, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
-
-#rcl3 <- data.frame(is = c(0:2000), becomes = c(NA)) # NA if outside Available land
-rcl3 <- matrix(c( 0,Inf, NA), ncol = 3, byrow = TRUE) # Reclassify values < 0 to -2000 (using -Inf to 0)
-
-
-#-------------------------------------------------------------------------------
-
-numspec = nrow(ch_fws_df)
-
-start_time <- Sys.time()
-for (i in 1:nrow(ch_fws)){
-
-  print(paste0('species ',i,' of ',numspec))
-
-  CH_terra2 = rast(paste0(CH_dir2,'Rasters/FWS_CH/Terra_Raster_FWS_CH_3acre_fractional_spec',i,'.tif'))
-
-  # Flag if different resolutions
-  if (identical(round(res(al_terra2)[1],4), round(res(CH_terra2)[1],4)) != TRUE) {
-  warning("!!Warning!! rasters don't have same resolution!!")
-    }
-  
-  ## ERROR HANDLING (if no overlap between rasters)
-  #al_crop_r = crop(al_terra,ext(CH_terra))#,snap='in') 
-  al_crop_r <- tryCatch({ # ERROR HANDLING 
-    al_crop_r = crop(al_terra2,ext(CH_terra2))
-    }, error = function(e) {
-      al_terra2 })
-  
-   ## ERROR HANDLING (if no overlap between rasters)
-  #CH_r = crop(CH_r,extent(al_r)) 
-  CH_terra2 <- tryCatch({ # ERROR HANDLING 
-    CH_terra2 = crop(CH_terra2,ext(al_terra2)) 
-    }, error = function(e) {
-      CH_terra2 })
-  
-  
-  ## ERROR HANDLING (if no overlap between rasters)
-  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
-  CH_terra2 <- tryCatch({ # ERROR HANDLING 
-    CH_terra2 = crop(CH_terra2,extent(al_crop_r)) 
-    }, error = function(e) {
-      CH_terra2 })
-
-  # Force raster1 to adopt the exact extent coordinates of raster2
-  ext(CH_terra2) <- ext(al_crop_r)
-
-   # change pixel resolution:
-  r_template <- rast(ext(CH_terra2), resolution = 110.2, crs = crs(CH_terra2))
-  CH_terra2 <- resample(CH_terra2, r_template, method = "bilinear")   # Resample the original raster to the template
-
-  #-----------------------------------------------------------------------------
-  # Combine the Rasters
-  ## ERROR HANDLING (if no overlap between rasters & dimensions don't match)
-  # If the al_crop_r raster ends up being smaller than the species raster, need to recrop using al raster
-  al_CH_r3 <- tryCatch({ # ERROR HANDLING (in case all same value)
-    s <- sds(al_crop_r, CH_terra2)
-    r_sum <- app(s, fun = "sum", na.rm = TRUE)   # Sum across the layers, ignoring NA values if desired
-  
-    # As a data frame
-    df_vals <- values(r_sum, dataframe = TRUE)
-    
-    # Reclassify (convert values 0 to 2000 to NA) 
-    r_class <- classify(r_sum, rcl = rcl3)
-    r_class0 <- classify(r_class, rcl2, right = FALSE) # converting 0 to NA (didn't work for rcl1)
-  
-    al_CH_r3 = r_class0+2000 # used only for manually doing this one species at a time
-    }, error = function(e) {
-        al_CH_r3 <- raster(nrows=10, ncols=10)
-        al_CH_r3[] <- 0 # Assign NA to all cells
-        al_CH_r3 = raster(al_CH_r3)
-        })
-  #overlay_list[[i]] = al_CH_r3
-  writeRaster(al_CH_r3, paste0(CH_dir2,'Overlays/BE3/FWS_CH/Overlay_FWS_CH_3acre_AL_Fractional_spec',i,'.tif'), overwrite = TRUE)
-  
-  rm(al_CH_r3); rm(CH_terra2); rm(al_crop_r); rm(r_template)
-  gc()
-  }
-
-end_time <- Sys.time(); end_time - start_time
-# Time difference of 29.0638 mins
-
-```
 
 
 #-----------------------------------------------------------------------------

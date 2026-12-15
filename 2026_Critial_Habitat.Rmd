@@ -3641,25 +3641,30 @@ for(i in 1: length(values_list_all)){
 }
 overlaypixels$overlay_area_acres = overlaypixels$n_SPEC_yes_AL*3.0009 # * 3 acres per pixel
 
-#-------------------------------------------------------------------------------
-# Create DF with empty columns using a loop for each ID
-tableoverlay_num = ID_LIST
-for (i in 1:iterations) {
-  new_col_name <- paste0("samp_", i) # Create unique column names
-  tableoverlay_num[[new_col_name]] <- NA 
-}
-
-tableoverlay_area = ID_LIST
-for (i in 1:iterations) {
-  new_col_name <- paste0("samp_", i) # Create unique column names
-  tableoverlay_area[[new_col_name]] <- NA 
-}
-nrow(tableoverlay_num) # 196
+# #-------------------------------------------------------------------------------
+# # Create DF with empty columns using a loop for each ID
+# tableoverlay_num = ID_LIST
+# for (i in 1:iterations) {
+#   new_col_name <- paste0("samp_", i) # Create unique column names
+#   tableoverlay_num[[new_col_name]] <- NA 
+# }
+# 
+# tableoverlay_area = ID_LIST
+# for (i in 1:iterations) {
+#   new_col_name <- paste0("samp_", i) # Create unique column names
+#   tableoverlay_area[[new_col_name]] <- NA 
+# }
+# nrow(tableoverlay_area) # 196
 
 # The simulation loop ----------------------------------------------------------
+numCores <- detectCores()
+registerDoParallel(numCores-28) 
+
 start_time <- Sys.time()
-for(i in 1:length(values_list_all)){
-  print(paste0('SPEC ',i,' of ',length(values_list_all)))
+simout = foreach(i=1:length(values_list_all)) %dopar% {
+  
+#for(i in 1:length(values_list_all)){
+  #print(paste0('SPEC ',i,' of ',length(values_list_all)))
 
   samp = values_list_all[[i]] # extract species overlay values
   id_num = trunc(median(samp)) # get median value (which should be SPEC_ID unless lots of pixels with full coverage)
@@ -3672,7 +3677,6 @@ for(i in 1:length(values_list_all)){
   samp4 = samp3[samp3 >= (id_num2)]   # remove any values less than SPEC_ID number (due to issues with overlay - small %)
   #test4 = data.frame(value = samp4)
 
-  #------------------------------------------------------------------------------
   # remove the species ID number
   samp5 = samp4 %% 1
   #test5 = data.frame(value = samp5)
@@ -3700,18 +3704,23 @@ for(i in 1:length(values_list_all)){
     DF_num[[paste0("samp_", j)]] = n_SPEC_yes_AL
     DF_area[[paste0("samp_", j)]] = area_impact_yes_AL
   }
-  tableoverlay_num[i,] = DF_num
-  tableoverlay_area[i,] = DF_area
+  #tableoverlay_num[i,] = DF_num
+  #tableoverlay_area[i,] = DF_area
+  simout = DF_area
 }
 end_time <- Sys.time(); end_time - start_time
-# Time difference of 4.712103 hours
+# Time difference of 21.6392 mins
 
+# When you're done, clean up the cluster
+stopImplicitCluster()
 gc()
+
+tableoverlay_area2 <- do.call(rbind, simout)
+
 #-------------------------------------------------------------------------------
 
-write.csv(overlaypixels,paste0(CH_dir2,'Simulations/BE3/Overlay_Pixel_Area_FWS_CH_Buff_3acre_3.46mill_chg_All_AL.csv'),row.names=F)
-write.csv(tableoverlay_num,paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_Buff_3acre_500it_3.46mill_chg_All_AL_num.csv'),row.names=F)
-write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_Buff_3acre_500it_3.46mill_chg_All_AL_area.csv'),row.names=F)
+write.csv(overlaypixels,paste0(CH_dir2,'Simulations/BE3/Overlay_Pixel_Area_FWS_CH_Buff_3acre_1.3mill_chg_All_AL.csv'),row.names=F)
+write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_Buff_3acre_500it_1.3mill_chg_All_AL_area.csv'),row.names=F)
 
 
 ```

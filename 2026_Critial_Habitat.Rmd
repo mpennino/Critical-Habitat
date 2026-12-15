@@ -183,6 +183,8 @@ ch_fws$SPEC_ID = seq(1:nrow(ch_fws))
 
 ch_fws_df = st_drop_geometry(ch_fws[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
 
+write.csv(ch_fws_df,paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_CH_CONUS.csv'),row.names=F)
+
 
 ```
 
@@ -3725,15 +3727,10 @@ write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_B
 
 
 ch_fws_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_CH_Full.csv'))
+ch_fws_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_CH_CONUS.csv'))
 
 
-#pixelareas1 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_full.csv'))
-#pixelareas2 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_OutsideCONUS.csv'))
-#overlayarea = read.csv(paste0(CH_dir2,'Simulations/BE3/Overlay_Pixel_Area_FWS_CH_3acre_3.46mill_chg_All_AL.csv'))
-
-
-#simResults1 = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_Buff_3acre_500it_3.46mill_chg_All_AL_num.csv'))
-#simResults2 = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_Buff_3acre_500it_3.46mill_chg_All_AL_area.csv'))
+overlayarea = read.csv(paste0(CH_dir2,'Simulations/BE3/Overlay_Pixel_Area_FWS_CH_3acre_3.46mill_chg_All_AL.csv'))
 
 #simResults1 = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_3acre_500it_3.46mill_chg_All_AL_num.csv'))
 simResults2 = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_3acre_500it_3.46mill_chg_All_AL_area.csv'))
@@ -3745,69 +3742,42 @@ simResults2 = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_CH_3acre_
 
 #pixelareas1$DD = pixelareas1$area_pixel_acres - pixelareas1$area_acres
 #()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
-CHDF = ch_fws_df # ch_fws_df, ch_fws_buff_df
+CHDF = ch_fws_full_df # ch_fws_df, ch_fws_buff_df
 #()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
 
-#names(pixelareas2)[which(colnames(pixelareas2)=="area_OutsidePixel_acres")] = "area_pixel_acres_full"
+# Get species areas
+ch_fws_full_df$area_acres_full = ch_fws_full_df$area_acres
+ch_fws_df$area_acres_CONUS = ch_fws_df$area_acres
 
+AREAS = merge(ch_fws_df,ch_fws_full_df[,c("entity_id","area_acres_full")],by='entity_id')
 
-# get the pixel areas for species within and extending beyond CONUS
-AREA = merge(subset(pixelareas1,select=-c(DIFF)),
-             pixelareas2[,c('sciname','area_pixel_acres_full')],
-             by='sciname',all.x=T)
+overlayarea2 = merge(ch_fws_df[,c('SPEC_ID','entity_id')],overlayarea[,c('SPEC_ID','overlay_area_acres')],by='SPEC_ID')
 
-# Fill in NAs for the area_pixel_acres_full with the area for species within CONUS
-AREA$area_pixel_acres_full = 
-  ifelse(is.na(AREA$area_pixel_acres_full),
-         AREA$area_pixel_acres,AREA$area_pixel_acres_full)
-
-AREA$DIFF3= AREA$area_pixel_acres_full-AREA$area_pixel_acres
 
 #-------------------------------------------------------------------------------
 # Summarize duplicates (sum by each SCI ID to get total hits per species)
 
-temps_a = merge(CHDF,simResults1,by='SPEC_ID')
-temps_b = merge(CHDF,simResults2,by='SPEC_ID')
+temps_b = merge(AREAS,simResults2,by='SPEC_ID')
 
-#temps = subset(temps,select=-c(SPEC_ID,area_acres))
-simResults2a = subset(temps_a,select=-c(SPEC_ID,area_acres))
-simResults2b = subset(temps_b,select=-c(SPEC_ID,area_acres))
 
-nrow(simResults2a)
-length(unique(simResults2a$entity_id))
+simResults2b = subset(temps_b,select=-c(SPEC_ID,area_acres_CONUS,area_acres_full))
+
+nrow(simResults2b) # 179
+length(unique(simResults2b$entity_id)) # 179
 #----------------------------------------------------------------------------------
 # Mean, Median, 90% Confidence Interval of Mean and percentiles
-simResults3a = data.frame(sciname = simResults2a$sciname,
-                         comname = simResults2a$comname,
-                         entity_id = simResults2a$entity_id,
-                         mean=NA, median=NA,
-                         CI_95_lower=NA, CI_95_upper=NA, 
-                         Percentile_5th=NA, 
-                         Percentile_95th = NA)
 simResults3b = data.frame(sciname = simResults2b$sciname,
                          comname = simResults2b$comname,
                          entity_id = simResults2b$entity_id,
-                         mean=NA, median=NA,
-                         CI_95_lower=NA, CI_95_upper=NA, 
-                         Percentile_5th=NA, 
-                         Percentile_95th = NA)
+                         mean_acres_impac=NA, median_acres_impac=NA,
+                         CI_95_lower_acres_impac=NA, CI_95_upper_acres_impac=NA, 
+                         Percentile_5th_acres_impac=NA, 
+                         Percentile_95th_acres_impac = NA)
 
-
-for(i in 1:nrow(simResults3a)){
-  print(i)
-  temp = as.numeric(simResults2a[i,-c(1:3)]) # slice all but first 3 columns
-
-  simResults3a[i,'mean'] = round(mean(temp),1)
-  simResults3a[i,'median'] = round(median(temp),1)
-  simResults3a[i,'CI_95_lower'] = round(t.test(temp, conf.level = 0.90)$conf.int[1],1)
-  simResults3a[i,'CI_95_upper'] = round(t.test(temp, conf.level = 0.90)$conf.int[2],1)
-  simResults3a[i,'Percentile_5th'] =quantile(temp,0.05,na.rm=T)
-  simResults3a[i,'Percentile_95th'] =quantile(temp,0.95,na.rm=T)
-}
 
 for(i in 1:nrow(simResults3b)){
   print(i)
-  temp = as.numeric(simResults2a[i,-c(1:3)]) # slice all but first 3 columns
+  temp = as.numeric(simResults2b[i,-c(1:3)]) # slice all but first 3 columns
 
   simResults3b[i,'mean_acres_impac'] = round(mean(temp),1)
   simResults3b[i,'median_acres_impac'] = round(median(temp),1)
@@ -3817,103 +3787,55 @@ for(i in 1:nrow(simResults3b)){
   simResults3b[i,'Percentile_95th_acres_impac'] =quantile(temp,0.95,na.rm=T)
 }
 
-# Convert freq of hits to acres (each pixel = 3 acres)
-#!! only needed for 3a (with num of pixels)
-simResults3a$mean_acres_impac = simResults3a$mean * 3
-simResults3a$median_acres_impac = simResults3a$median * 3
-simResults3a$CI_95_lower_acres_impac = simResults3a$CI_95_lower * 3
-simResults3a$CI_95_upper_acres_impac = simResults3a$CI_95_upper * 3
-simResults3a$Percentile_5th_acres_impac = simResults3a$Percentile_5th * 3
-simResults3a$Percentile_95th_acres_impac = simResults3a$Percentile_95th * 3
 
-length(unique(simResults3a$entity_id)) # 179
+
 length(unique(simResults3b$entity_id)) # 179
+nrow(simResults3b) # 179
 
-nrow(simResults3a) # 179
+# Add on Areas for each species
+simResults4b = merge(simResults3b,AREAS[,c("entity_id","area_acres_CONUS","area_acres_full")],by='entity_id')
 
+nrow(simResults4b) # 179
+length(unique(simResults4b$entity_id)) # 179
 
-# Add on Overlay Areas for each species
-overlayarea2 = merge(CHDF,overlayarea[,c('SPEC_ID','overlay_area_acres')],by='SPEC_ID')
-simResults3a = merge(simResults3a,overlayarea2[,c('entity_id','overlay_area_acres')],by='entity_id')
-simResults3b = merge(simResults3b,overlayarea2[,c('entity_id','overlay_area_acres')],by='entity_id')
-
-nrow(simResults3a) # 179
-length(unique(simResults3a$entity_id)) # 179
-length(unique(overlayarea2$entity_id)) # 179
-
-simResults4a = 
-  simResults3a[,c('sciname','comname','entity_id',
+simResults5b = 
+  simResults4b[,c('sciname','comname','entity_id',
                  'mean_acres_impac','median_acres_impac',
                  'CI_95_lower_acres_impac','CI_95_upper_acres_impac',
                  'Percentile_5th_acres_impac','Percentile_95th_acres_impac',
-                 'overlay_area_acres')]
-simResults4b = 
-  simResults3b[,c('sciname','comname','entity_id',
-                 'mean_acres_impac','median_acres_impac',
-                 'CI_95_lower_acres_impac','CI_95_upper_acres_impac',
-                 'Percentile_5th_acres_impac','Percentile_95th_acres_impac',
-                 'overlay_area_acres')]
+                 'area_acres_CONUS','area_acres_full')]
 
-nrow(simResults4a) # 179
-length(unique(simResults4a$entity_id)) # 179
+nrow(simResults5b) # 179
+length(unique(simResults5b$entity_id)) # 179
 
-# Add in Area and do calculations
-ch_area2 = AREA %>% group_by(sciname) %>% 
-  summarize(area_acres = sum(area_acres),
-            area_acres_full = sum(area_acres_full),
-            area_pixel_acres = sum(area_pixel_acres),
-            area_pixel_acres_full = sum(area_pixel_acres_full)) %>% unique()
+# Merge on Overlay Area
+simResults5b = merge(simResults5b,overlayarea2[,c('entity_id','overlay_area_acres')],by='entity_id')
 
-simResults5a = merge(simResults4a,ch_area2,by='sciname',all.x=T)
-simResults5b = merge(simResults4b,ch_area2,by='sciname',all.x=T)
-
-nrow(simResults5a) # 179
-
-# Original Method----------------------------------------------------------------
-simResults5a$prc_spec_PIXELAREA_intersected = 
-  100*simResults5a$overlay_area_acres / simResults5a$area_pixel_acres
-simResults5a$mean_prc_spec_PIXELAREA_convert = 
-  100*simResults5a$mean_acres_impac / simResults5a$area_pixel_acres
-simResults5a$mean_prc_spec_FULL_PIXELAREA_convert =
-  100*simResults5a$mean_acres_impac / simResults5a$area_pixel_acres_full # area_OutsidePixel_acres
-
-names(simResults5a)[which(colnames(simResults5a)=="area_acres")] = "total_spec_area_acres"
-names(simResults5a)[which(colnames(simResults5a)=="area_acres_full")] = "total_spec_area_acres_full"
-names(simResults5a)[which(colnames(simResults5a)=="area_pixel_acres")] = "total_spec_pixelarea_acres"
-names(simResults5a)[which(colnames(simResults5a)=="area_pixel_acres_full")] = "total_spec_pixelarea_acres_full"
-names(simResults5a)[which(colnames(simResults5a)=="overlay_area_acres")] = "Intersected_Pixels_area_acres"
 
 # Improved Method---------------------------------------------------------------
-simResults5b$mean_prc_spec_AREA_convert = 
-  100*simResults5b$mean_acres_impac / simResults5b$area_pixel_acres
+simResults5b$mean_prc_spec_CONUS_AREA_convert = 
+  100*simResults5b$mean_acres_impac / simResults5b$area_acres_CONUS
 simResults5b$mean_prc_spec_FULL_AREA_convert =
-  100*simResults5b$mean_acres_impac / simResults5b$area_pixel_acres_full # area_OutsidePixel_acres
+  100*simResults5b$mean_acres_impac / simResults5b$area_acres_full # area_OutsidePixel_acres
 
-names(simResults5b)[which(colnames(simResults5b)=="area_acres")] = "total_spec_area_acres"
+names(simResults5b)[which(colnames(simResults5b)=="area_acres_CONUS")] = "total_spec_area_acres_CONUS"
 names(simResults5b)[which(colnames(simResults5b)=="area_acres_full")] = "total_spec_area_acres_full"
 names(simResults5b)[which(colnames(simResults5b)=="overlay_area_acres")] = "Intersected_Pixels_area_acres"
 
-nrow(simResults5a) # 179
+nrow(simResults5b) # 179
 options(scipen = 999) 
 
 #--------------------------------------------------------------------------------
 # QA Checks:
-simResults5a$CheckDiffPixArea_ShapeArea =
-  simResults5a$total_spec_pixelarea_acres - simResults5a$total_spec_area_acres
 
-simResults5a$CheckDiffPixAreaFull_ShapeAreaFull =
-  simResults5a$total_spec_pixelarea_acres_full - simResults5a$total_spec_area_acres_full
-
-simResults5a$CheckDiff_AreaFull_Area =
-  simResults5a$total_spec_area_acres_full - simResults5a$total_spec_area_acres
-
+# Should either be close to zero or positive
 simResults5b$CheckDiff_AreaFull_Area =
-  simResults5b$total_spec_area_acres_full - simResults5b$total_spec_area_acres
+  simResults5b$total_spec_area_acres_full - simResults5b$total_spec_area_acres_CONUS
 
 #--------------------------------------------------------------------------------
 # SAVE
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/BE3/Results_3acre_FWS_CH_3.46Mchg_500it_All_AL_pixelarea.csv'),row.names=F)
+#write.csv(simResults5a,paste0(CH_dir2,'Results/BE3/Results_3acre_FWS_CH_3.46Mchg_500it_All_AL_pixelarea.csv'),row.names=F)
 write.csv(simResults5b,paste0(CH_dir2,'Results/BE3/Results_3acre_FWS_CH_3.46Mchg_500it_All_AL_fractionalarea.csv'),row.names=F)
 
 
@@ -9091,6 +9013,8 @@ write.csv(tableoverlay_area,paste0(CH_dir2,'Simulations/SoyFacil/Sim_tabular_FWS
 * What percent of available land is 1 million acres
 ```{r}
 
+ch_df = read.csv(paste0(CH_dir,'FWS_crithab_all_layers/dataframe_FWS_CH_2026.csv'))
+
 pixelareas1 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_full.csv'))
 pixelareas2 = read.csv(paste0(CH_dir,'Raster_Areas/Raster_3acre_Pixel_Areas_FWS_CH_OutsideCONUS.csv'))
 overlayarea = read.csv(paste0(CH_dir2,'Simulations/SoyFacil/Overlay_Pixel_Area_FWS_CH_3acre_1mill_chg_SoyFacil.csv'))
@@ -9163,10 +9087,10 @@ simResults3a = data.frame(sciname = simResults2a$sciname,
 simResults3b = data.frame(sciname = simResults2b$sciname,
                          comname = simResults2b$comname,
                          entity_id = simResults2b$entity_id,
-                         mean=NA, median=NA,
-                         CI_95_lower=NA, CI_95_upper=NA, 
-                         Percentile_5th=NA, 
-                         Percentile_95th = NA)
+                         mean_acres_impac=NA, median_acres_impac=NA,
+                         CI_95_lower_acres_impac=NA, CI_95_upper_acres_impac=NA, 
+                         Percentile_5th_acres_impac=NA, 
+                         Percentile_95th_acres_impac = NA)
 
 
 for(i in 1:nrow(simResults3a)){
@@ -9183,7 +9107,7 @@ for(i in 1:nrow(simResults3a)){
 
 for(i in 1:nrow(simResults3b)){
   print(i)
-  temp = as.numeric(simResults2a[i,-c(1:3)]) # slice all but first 3 columns
+  temp = as.numeric(simResults2b[i,-c(1:3)]) # slice all but first 3 columns
 
   simResults3b[i,'mean_acres_impac'] = round(mean(temp),1)
   simResults3b[i,'median_acres_impac'] = round(median(temp),1)
@@ -9195,12 +9119,12 @@ for(i in 1:nrow(simResults3b)){
 
 # Convert freq of hits to acres (each pixel = 3 acres)
 #!! only needed for 3a (with num of pixels)
-simResults3a$mean_acres_impac = simResults3a$mean * 3
-simResults3a$median_acres_impac = simResults3a$median * 3
-simResults3a$CI_95_lower_acres_impac = simResults3a$CI_95_lower * 3
-simResults3a$CI_95_upper_acres_impac = simResults3a$CI_95_upper * 3
-simResults3a$Percentile_5th_acres_impac = simResults3a$Percentile_5th * 3
-simResults3a$Percentile_95th_acres_impac = simResults3a$Percentile_95th * 3
+simResults3a$mean_acres_impac = simResults3a$mean * 3.0009
+simResults3a$median_acres_impac = simResults3a$median * 3.0009
+simResults3a$CI_95_lower_acres_impac = simResults3a$CI_95_lower * 3.0009
+simResults3a$CI_95_upper_acres_impac = simResults3a$CI_95_upper * 3.0009
+simResults3a$Percentile_5th_acres_impac = simResults3a$Percentile_5th * 3.0009
+simResults3a$Percentile_95th_acres_impac = simResults3a$Percentile_95th * 3.0009
 
 length(unique(simResults3a$entity_id)) # 61
 length(unique(simResults3b$entity_id))
@@ -9287,17 +9211,17 @@ simResults5b$CheckDiff_AreaFull_Area =
 #--------------------------------------------------------------------------------
 # SAVE
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_1Mchg_500it_SoyFacil_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_1Mchg_500it_SoyFacil_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_1Mchg_500it_SoyFacil_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_1Mchg_500it_SoyFacil_fractionalarea2.csv'),row.names=F)
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_2Mchg_500it_SoyFacil_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_2Mchg_500it_SoyFacil_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_2Mchg_500it_SoyFacil_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_2Mchg_500it_SoyFacil_fractionalarea2.csv'),row.names=F)
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_3.764Mchg_500it_SoyFacil_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_3.764Mchg_500it_SoyFacil_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_3.764Mchg_500it_SoyFacil_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_3.764Mchg_500it_SoyFacil_fractionalarea2.csv'),row.names=F)
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_10Mchg_500it_SoyFacil_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_10Mchg_500it_SoyFacil_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_10Mchg_500it_SoyFacil_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/SoyFacil/Results_3acre_FWS_CH_10Mchg_500it_SoyFacil_fractionalarea2.csv'),row.names=F)
 
 ```
 
@@ -10702,10 +10626,10 @@ simResults3a = data.frame(sciname = simResults2a$sciname,
 simResults3b = data.frame(sciname = simResults2b$sciname,
                          comname = simResults2b$comname,
                          entity_id = simResults2b$entity_id,
-                         mean=NA, median=NA,
-                         CI_95_lower=NA, CI_95_upper=NA, 
-                         Percentile_5th=NA, 
-                         Percentile_95th = NA)
+                         mean_acres_impac=NA, median_acres_impac=NA,
+                         CI_95_lower_acres_impac=NA, CI_95_upper_acres_impac=NA, 
+                         Percentile_5th_acres_impac=NA, 
+                         Percentile_95th_acres_impac = NA)
 
 
 for(i in 1:nrow(simResults3a)){
@@ -10722,7 +10646,7 @@ for(i in 1:nrow(simResults3a)){
 
 for(i in 1:nrow(simResults3b)){
   print(i)
-  temp = as.numeric(simResults2a[i,-c(1:3)]) # slice all but first 3 columns
+  temp = as.numeric(simResults2b[i,-c(1:3)]) # slice all but first 3 columns
 
   simResults3b[i,'mean_acres_impac'] = round(mean(temp),1)
   simResults3b[i,'median_acres_impac'] = round(median(temp),1)
@@ -10734,12 +10658,12 @@ for(i in 1:nrow(simResults3b)){
 
 # Convert freq of hits to acres (each pixel = 3 acres)
 #!! only needed for 3a (with num of pixels)
-simResults3a$mean_acres_impac = simResults3a$mean * 3
-simResults3a$median_acres_impac = simResults3a$median * 3
-simResults3a$CI_95_lower_acres_impac = simResults3a$CI_95_lower * 3
-simResults3a$CI_95_upper_acres_impac = simResults3a$CI_95_upper * 3
-simResults3a$Percentile_5th_acres_impac = simResults3a$Percentile_5th * 3
-simResults3a$Percentile_95th_acres_impac = simResults3a$Percentile_95th * 3
+simResults3a$mean_acres_impac = simResults3a$mean * 3.0009
+simResults3a$median_acres_impac = simResults3a$median * 3.0009
+simResults3a$CI_95_lower_acres_impac = simResults3a$CI_95_lower * 3.0009
+simResults3a$CI_95_upper_acres_impac = simResults3a$CI_95_upper * 3.0009
+simResults3a$Percentile_5th_acres_impac = simResults3a$Percentile_5th * 3.0009
+simResults3a$Percentile_95th_acres_impac = simResults3a$Percentile_95th * 3.0009
 
 length(unique(simResults3a$entity_id)) # 61
 length(unique(simResults3b$entity_id))
@@ -10826,17 +10750,30 @@ simResults5b$CheckDiff_AreaFull_Area =
 #--------------------------------------------------------------------------------
 # SAVE
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_1Mchg_500it_All_AL_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_1Mchg_500it_All_AL_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_1Mchg_500it_All_AL_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_1Mchg_500it_All_AL_fractionalarea2.csv'),row.names=F)
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_2Mchg_500it_All_AL_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_2Mchg_500it_All_AL_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_2Mchg_500it_All_AL_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_2Mchg_500it_All_AL_fractionalarea2.csv'),row.names=F)
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_fractionalarea2.csv'),row.names=F)
 
-write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_pixelarea.csv'),row.names=F)
-write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_fractionalarea.csv'),row.names=F)
+write.csv(simResults5a,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_pixelarea2.csv'),row.names=F)
+write.csv(simResults5b,paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_fractionalarea2.csv'),row.names=F)
+
+```
+
+# Check Results
+```{r}
+
+f10 = read.csv(paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_fractionalarea.csv'))
+r10 = read.csv(paste0(CH_dir2,'Results/Results_3acre_FWS_CH_10Mchg_500it_All_AL_pixelarea.csv'))
+
+f3 = read.csv(paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_fractionalarea.csv'))
+r3 = read.csv(paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_pixelarea.csv'))
+
+f3b = read.csv(paste0(CH_dir2,'Results/Results_3acre_FWS_CH_3.764Mchg_500it_All_AL_fractionalarea2.csv'))
 
 ```
 

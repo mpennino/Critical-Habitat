@@ -811,8 +811,10 @@ write.csv(rang2_fws_buff_df,paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RAN
 ```{r}
 
 
-rang1_fws_buff_full = st_read(paste0(dir_O,'USFWS_species/Range/FWS_Range1_buff.shp'))
-rang2_fws_buff_full = st_read(paste0(dir_O,'USFWS_species/Range/FWS_Range2_buff.shp'))
+#rang1_fws_buff_full = st_read(paste0(dir_O,'USFWS_species/Range/FWS_Range1_buff.shp')) # this is pre filtered
+#rang2_fws_buff_full = st_read(paste0(dir_O,'USFWS_species/Range/FWS_Range2_buff.shp')) # this is pre filtered
+rang1_fws_buff_full = st_read(paste0(dir_O,'USFWS_species/Range/FWS_Range1all_buff.shp'))
+rang2_fws_buff_full = st_read(paste0(dir_O,'USFWS_species/Range/FWS_Range2all_buff.shp'))
 
 projection(states_boundary )
 projection(rang1_fws_buff_full)
@@ -829,8 +831,8 @@ rang2_fws_buff_full = subset(rang2_fws_buff_full, select= -c(area))
 rang2_fws_buff_full = drop_units(rang2_fws_buff_full)
 
 
-length(unique(rang1_fws_buff_full$ENTITY_ID)) # 940
-length(unique(rang2_fws_buff_full$ENTITY_ID)) # 745
+length(unique(rang1_fws_buff_full$ENTITY_ID)) # 1000
+length(unique(rang2_fws_buff_full$ENTITY_ID)) # 1297
 
 
 # Add on SPEC_ID
@@ -842,17 +844,18 @@ length(unique(rang2_fws_df$ENTITY_ID)) # 954
 
 rang1_fws_buff_full2 = merge(rang1_fws_buff_full,rang1_fws_df[,c('ENTITY_ID','SPEC_ID')],by='ENTITY_ID')
 rang2_fws_buff_full2 = merge(rang2_fws_buff_full,rang2_fws_df[,c('ENTITY_ID','SPEC_ID')],by='ENTITY_ID')
-length(unique(rang1_fws_df$ENTITY_ID))
-length(unique(rang1_fws_buff_full2$ENTITY_ID))
-length(unique(rang2_fws_df$ENTITY_ID))
-length(unique(rang2_fws_buff_full2$ENTITY_ID))
+length(unique(rang1_fws_df$ENTITY_ID)) # 702
+length(unique(rang1_fws_buff_full2$ENTITY_ID)) # 702
+length(unique(rang2_fws_df$ENTITY_ID)) # 954
+length(unique(rang2_fws_buff_full2$ENTITY_ID)) # 954
 
 
 rang1_fws_buff_full_df = st_drop_geometry(rang1_fws_buff_full2[,c("SCINAME",'COMNAME','ENTITY_ID','area_acres',"SPEC_ID")])
-rang2_fws_buff_full_df = st_drop_geometry(rang2_fws_buff_full[,c("sciname",'comname','entity_id','area_acres',"SPEC_ID")])
-
-
-
+rang2_fws_buff_full_df = st_drop_geometry(rang2_fws_buff_full2[,c("SCINAME",'COMNAME','ENTITY_ID','area_acres',"SPEC_ID")])
+ 
+write.csv(rang1_fws_buff_full_df,paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE1_Buff_Full.csv'),row.names=F)
+write.csv(rang2_fws_buff_full_df,paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE2_Buff_Full.csv'),row.names=F)
+ 
 ```
 
 
@@ -5149,19 +5152,20 @@ write.csv(Range_results,paste0(CH_dir2,'Results/BE3/Results_3acre_FWS_Range_3.46
 * This includes extra fields to divide area impacted by both unbuffered and buffered critical habitat areas
 ```{r}
 
+
 #()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
 # Run either the set of range 1 or range 2 files before running the rest of the code
 rang_fws_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE1_CONUS.csv'))
 rang_fws_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_Range1_Full.csv'))
 rang_fws_buff_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE1_Buff_CONUS.csv'))
-rang_fws_buff_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE1_Buff_Full_CONUS.csv'))
+rang_fws_buff_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE1_Buff_Full.csv'))
 overlayarea = read.csv(paste0(CH_dir2,'Simulations/BE3/Overlay_Pixel_Area_FWS_Range1_Buff_3acre_3.46mill_chg_All_AL.csv'))
 simResults = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_Range1_Buff_3acre_500it_3.46mill_chg_All_AL_area.csv'))
 
 rang_fws_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE2_CONUS.csv'))
 rang_fws_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_Range2_Full.csv'))
 rang_fws_buff_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE2_Buff_CONUS.csv'))
-rang_fws_buff_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE2_Buff_Full_CONUS.csv'))
+rang_fws_buff_full_df = read.csv(paste0(CH_dir2,'Simulations/BE3/Species_Area_FWS_RANGE2_Buff_Full.csv'))
 overlayarea = read.csv(paste0(CH_dir2,'Simulations/BE3/Overlay_Pixel_Area_FWS_Range2_Buff_3acre_3.46mill_chg_All_AL.csv'))
 simResults = read.csv(paste0(CH_dir2,'Simulations/BE3/Sim_tabular_FWS_Range2_Buff_3acre_500it_3.46mill_chg_All_AL_area.csv'))
 #()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
@@ -5188,8 +5192,8 @@ temps_b = merge(subset(AREAS,select=-c(area_acres,area_acres_CONUS_buff,area_acr
 
 simResults2 = subset(temps_b,select=-c(SPEC_ID,area_acres_CONUS,area_acres_full,RANGE_ID))
 
-nrow(simResults2) # 196
-length(unique(simResults2$ENTITY_ID)) # 196
+nrow(simResults2) # 396,716
+length(unique(simResults2$ENTITY_ID)) # 396,716
 #----------------------------------------------------------------------------------
 # Mean, Median, 90% Confidence Interval of Mean and percentiles
 simResults3 = data.frame(SCINAME = simResults2$SCINAME,
@@ -5214,27 +5218,27 @@ for(i in 1:nrow(simResults3)){
 }
 
 
-length(unique(simResults3$ENTITY_ID)) # 196
-nrow(simResults3) # 196
+length(unique(simResults3$ENTITY_ID)) # 396,716
+nrow(simResults3) # 396,716
 
 # Add on Areas for each species
 simResults4 = merge(simResults3,
                     AREAS[,c("ENTITY_ID","area_acres_CONUS","area_acres_full",
                              "area_acres_CONUS_buff","area_acres_full_buff")],by='ENTITY_ID')
 
-nrow(simResults4) # 196
-length(unique(simResults4$ENTITY_ID)) # 196
+nrow(simResults4) # 396,716
+length(unique(simResults4$ENTITY_ID)) # 396,716
 
 simResults5 = 
-  simResults4[,c('sciname','comname','ENTITY_ID',
+  simResults4[,c('SCINAME','COMNAME','ENTITY_ID',
                  'mean_acres_impac','median_acres_impac',
                  'CI_95_lower_acres_impac','CI_95_upper_acres_impac',
                  'Percentile_5th_acres_impac','Percentile_95th_acres_impac',
                  'area_acres_CONUS','area_acres_full',
                  "area_acres_CONUS_buff","area_acres_full_buff")]
 
-nrow(simResults5) # 196
-length(unique(simResults5$ENTITY_ID)) # 196
+nrow(simResults5) # 396,716
+length(unique(simResults5$ENTITY_ID)) # 396,716
 
 # Merge on Overlay Area
 simResults5 = merge(simResults5,overlayarea2[,c('ENTITY_ID','overlay_area_acres')],by='ENTITY_ID')
@@ -5279,6 +5283,15 @@ write.csv(Range_results,paste0(CH_dir2,'Results/BE3/Results_3acre_FWS_Range_Buff
 
 
 ```
+
+# Check
+```{r}
+
+ch1 = read.csv(paste0(CH_dir2,'Results/BE3/Results_3acre_FWS_Range_3.46Mchg_500it_All_AL_fractionalarea.csv'))
+
+
+```
+
 
 #--------------------------------------------------------------------------------
 
